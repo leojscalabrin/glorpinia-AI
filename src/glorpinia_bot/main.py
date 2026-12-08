@@ -697,6 +697,40 @@ ESTILO OBRIGATÓRIO:
         )
         t.start()
 
+    def _get_recent_active_users(self, channel, window_sec=None):
+        """Retorna usuários únicos que enviaram mensagens no canal dentro da janela recente."""
+        if window_sec is None:
+            try:
+                window_sec = max(60, int(os.getenv("PING_ACTIVE_WINDOW_SEC", "600")))
+            except (TypeError, ValueError):
+                window_sec = 600
+
+        now = time.time()
+        cutoff = now - window_sec
+        bot_nick = (getattr(self.auth, "bot_nick", "") or "").lower()
+        seen = set()
+        active_users = []
+
+        for message in reversed(list(self.recent_messages.get(channel, []))):
+            author = (message.get("author") or "").strip()
+            author_key = author.lower()
+            timestamp = message.get("timestamp", 0)
+
+            if not author or author_key in seen:
+                continue
+            if author_key == bot_nick or author_key in self.IGNORED_NICKS:
+                continue
+            try:
+                if float(timestamp) < cutoff:
+                    continue
+            except (TypeError, ValueError):
+                continue
+
+            seen.add(author_key)
+            active_users.append(author)
+
+        return active_users
+
     def _register_recent_message(self, channel, author, content):
         if channel not in self.recent_messages:
             self.recent_messages[channel] = deque(maxlen=100)
@@ -1159,6 +1193,13 @@ ESTILO OBRIGATÓRIO:
 
                 if not command_raw:
                     return
+                if command_raw == "ping":
+                    candidates = self._get_recent_active_users(channel)
+                    if candidates:
+                        target = random.choice(candidates)
+                        self.send_message(channel, f"@{target} DinkDonk")
+                    return
+
                 if command_raw == "ranking":
                     top = self.user_rpg.get_ranking(5)
                     if not top:
@@ -1400,7 +1441,7 @@ ESTILO OBRIGATÓRIO:
                     return
                 
                 if command_raw == "commands":
-                    self.send_message(channel, "glorp level, class, ranking, tag, analysis, 8ball, emote , steam, cookie, balance, empire, leaderboard, fatking , debt, slots, duel, ticket, sorteio, transfer, fortune, roll, bald , check. Use *help [comando]")
+                    self.send_message(channel, "glorp level, class, ranking, tag, ping, analysis, 8ball, emote , steam, cookie, balance, empire, leaderboard, fatking , debt, slots, duel, ticket, sorteio, transfer, fortune, roll, bald , check. Use *help [comando]")
                     return
                 
                 if command_raw == "help":
@@ -1415,6 +1456,7 @@ ESTILO OBRIGATÓRIO:
                         "ranking": "Mostra os 5 usuários com maiores níveis e suas classes, quando tiverem.",
                         "class": "Veja a classe/lore ou escolha sua classe ao alcançar nível 10. Use *class, *class @nick ou *class 1/2/3.",
                         "tag": "Veja suas tags ou as de outro usuário. Ex: *tag ou *tag @nick.",
+                        "ping": "Marca aleatoriamente alguém que enviou mensagem nos últimos 10 minutos. Ex: *ping.",
                         "check": "glorp checa status das features.",
                         "slots": "glorp aposte cookies! *slots [valor] (min 10).",
                         "duel": "glorp desafie alguém por cookies. *duel @nick [valor] (min 10).",
