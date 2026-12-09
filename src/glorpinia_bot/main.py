@@ -746,13 +746,16 @@ ESTILO OBRIGATÓRIO:
             logging.warning("[PING] Não foi possível carregar o cache persistente: %s", exc)
         return {}
 
-    def _save_ping_user_cache(self):
-        """Persiste o cache usando substituição atômica para evitar JSON parcial."""
+    def _save_ping_user_cache(self, cache_snapshot=None):
+        """Persiste um snapshot consistente usando substituição atômica."""
         temp_path = f"{self.PING_USER_CACHE_FILE}.tmp"
         try:
             with self._ping_user_cache_lock:
+                snapshot = cache_snapshot if cache_snapshot is not None else {
+                    channel: dict(users) for channel, users in self.ping_user_cache.items()
+                }
                 with open(temp_path, "w", encoding="utf-8") as cache_file:
-                    json.dump(self.ping_user_cache, cache_file, ensure_ascii=False, indent=2)
+                    json.dump(snapshot, cache_file, ensure_ascii=False, indent=2)
                     cache_file.flush()
                     os.fsync(cache_file.fileno())
                 os.replace(temp_path, self.PING_USER_CACHE_FILE)
@@ -779,7 +782,7 @@ ESTILO OBRIGATÓRIO:
             except (TypeError, ValueError):
                 activity.pop(nick, None)
                 continue
-            if timestamp < cutoff:
+            if last_seen < cutoff:
                 activity.pop(nick, None)
                 continue
             if nick == bot_nick or nick in self.IGNORED_NICKS or nick == excluded_nick:
@@ -893,14 +896,19 @@ ESTILO OBRIGATÓRIO:
 
         bot_nick = (getattr(self.auth, "bot_nick", "") or "").lower()
         if normalized_author and normalized_author != bot_nick and normalized_author not in self.IGNORED_NICKS:
-            channel_cache = self.ping_user_cache.setdefault(channel, {})
-            channel_cache[normalized_author] = timestamp
-            # Mantém os últimos 100 usuários por canal, inclusive entre reinícios.
-            self.ping_user_cache[channel] = dict(
-                sorted(channel_cache.items(), key=lambda item: item[1], reverse=True)
-                [:self.PING_USER_CACHE_MAX_USERS]
-            )
-            self._save_ping_user_cache()
+            with self._ping_user_cache_lock:
+                channel_cache = self.ping_user_cache.setdefault(channel, {})
+                channel_cache[normalized_author] = timestamp
+                # Mantém os últimos 100 usuários por canal, inclusive entre reinícios.
+                self.ping_user_cache[channel] = dict(
+                    sorted(channel_cache.items(), key=lambda item: item[1], reverse=True)
+                    [:self.PING_USER_CACHE_MAX_USERS]
+                )
+                cache_snapshot = {
+                    cached_channel: dict(users)
+                    for cached_channel, users in self.ping_user_cache.items()
+                }
+            self._save_ping_user_cache(cache_snapshot)
     
     def _send_message_part(self, channel, part, delay):
         """[HELPER] Espera (em um thread) e envia uma parte da mensagem."""
