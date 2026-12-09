@@ -742,7 +742,9 @@ ESTILO OBRIGATÓRIO:
         for key, value in details.items():
             if isinstance(value, (dict, list, tuple)):
                 rendered = json.dumps(value, ensure_ascii=False, indent=2, default=str)
-                manual_debug_logger.info("  %s:\n%s", key, rendered)
+                manual_debug_logger.info("  %s:", key)
+                for line in rendered.splitlines():
+                    manual_debug_logger.info("    %s", line)
             else:
                 manual_debug_logger.info("  %s: %s", key, value)
 
