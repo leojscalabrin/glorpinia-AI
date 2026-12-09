@@ -235,3 +235,6 @@ scripts
 *.exe
 *.bat
 local_test_chat.py
+# Cache local persistente de usuários do comando *ping
+ping_user_cache.json
+ping_user_cache.json.tmp
