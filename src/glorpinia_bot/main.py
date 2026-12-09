@@ -79,7 +79,7 @@ class TwitchIRC:
             "wizebot", "creatisbot", "own3d"
         }
         
-        print("[INFO] Starting Glorpinia Bot in FULL MODE.")
+        logging.info("[INFO] Starting Glorpinia Bot in FULL MODE.")
 
         # Inicializa Componentes Pesados
         self.speech_client = None
@@ -108,7 +108,7 @@ class TwitchIRC:
 
         
         # Inicializa Features
-        print("[INFO] Loading features...")
+        logging.info("[INFO] Loading features...")
         self.comment_feature = Comment(self)
         self.listen_feature = Listen(self, self.speech_client)
         self.training_logger = TrainingLogger(self)
@@ -144,7 +144,7 @@ class TwitchIRC:
         # Lista de Admins
         admin_nicks_str = os.getenv("ADMIN_NICKS") 
         self.admin_nicks = [nick.strip().lower() for nick in admin_nicks_str.split(',')] if admin_nicks_str else []
-        print(f"[AUTH] Admins carregados: {self.admin_nicks}")
+        logging.info(f"[AUTH] Admins carregados: {self.admin_nicks}")
         self.user_tags = UserTagManager()
         self.user_rpg = UserRPGManager()
         self.class_options_ai_enabled = os.getenv("CLASS_OPTIONS_AI_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
@@ -588,11 +588,11 @@ ESTILO OBRIGATÓRIO:
         Handler para shutdown.
         Salva dados pendentes e fecha conexões antes de morrer.
         """
-        print("\n[INFO] Sinal de shutdown recebido. Iniciando limpeza...")
+        logging.info("\n[INFO] Sinal de shutdown recebido. Iniciando limpeza...")
         
         # Parar features que podem estar escrevendo em disco/DB
         if hasattr(self, 'cookie_system') and self.cookie_system:
-            print("[SHUTDOWN] Salvando dados bancários (Cookies)...")
+            logging.info("[SHUTDOWN] Salvando dados bancários (Cookies)...")
             if hasattr(self.cookie_system, 'stop_thread'):
                 self.cookie_system.stop_thread()
 
@@ -607,12 +607,12 @@ ESTILO OBRIGATÓRIO:
         if hasattr(self, 'listen_feature') and self.listen_feature:
             self.listen_feature.stop_thread()
             
-        print("[INFO] Fechando conexão com a Twitch...")
+        logging.info("[INFO] Fechando conexão com a Twitch...")
         self.running = False
         if self.ws:
             self.ws.close()
             
-        print("[INFO] Encerrado com sucesso.")
+        logging.info("[INFO] Encerrado com sucesso.")
         sys.exit(0)
 
     def send_message(self, channel, message):
@@ -636,7 +636,7 @@ ESTILO OBRIGATÓRIO:
             badges = {b.split("/")[0] for b in tags.get("badges", "").split(",") if b}
             privileged = bool(badges & {"vip", "moderator", "broadcaster"})
             if self.bot_privileged_channels.get(channel) != privileged:
-                print(f"[AUTH] Bot em #{channel}: privilegiado (VIP/mod)={privileged} badges={sorted(badges)}")
+                logging.info(f"[AUTH] Bot em #{channel}: privilegiado (VIP/mod)={privileged} badges={sorted(badges)}")
             self.bot_privileged_channels[channel] = privileged
         except Exception as e:
             print(f"[ERROR] Falha ao interpretar USERSTATE: {e}")
@@ -762,7 +762,7 @@ ESTILO OBRIGATÓRIO:
             if self.ws and self.ws.sock and self.ws.sock.connected:
                 full_msg = f"PRIVMSG #{channel} :{part}\r\n"
                 self.ws.send(full_msg)
-                print(f"[BOT-PART] {channel}: {part}")
+                logging.debug(f"[BOT-PART] {channel}: {part}")
                 self._register_recent_message(channel, self.auth.bot_nick, part)
                 self.social_dynamics.register_bot_message(channel)
             else:
@@ -782,7 +782,7 @@ ESTILO OBRIGATÓRIO:
             self.send_message(channel, message)
             return
 
-        print(f"[INFO] Mensagem longa ({len(message)} chars). Dividindo...")
+        logging.info(f"[INFO] Mensagem longa ({len(message)} chars). Dividindo...")
         
         words = message.split()
         parts = []
@@ -1147,7 +1147,7 @@ ESTILO OBRIGATÓRIO:
         if " JOIN #" in message:
             try:
                 channel_joined = message.split("#")[1].strip()
-                print(f"[DEBUG] Sucesso! Conectado ao chat do canal: #{channel_joined}")
+                logging.debug(f"[DEBUG] Sucesso! Conectado ao chat do canal: #{channel_joined}")
             except:
                 pass
             return
@@ -1220,9 +1220,12 @@ ESTILO OBRIGATÓRIO:
                         return
                     debug_command = parts[1].lower()
                     debug_args = parts[2:]
+                    content = "*" + " ".join([debug_command] + debug_args)
                     self._manual_debug_log("command_start", channel=channel, author=author,
-                                           command=debug_command, args=debug_args)
-                    parts = ["*" + debug_command] + debug_args
+                                           command=debug_command, args=debug_args,
+                                           recent_message_count=len(self.recent_messages.get(channel, [])),
+                                           active_user_count=len(self.recent_user_activity.get(channel, {})))
+                    parts = content.split()
                     command_raw = debug_command
 
                 if command_raw == "ping":
@@ -1838,7 +1841,7 @@ ESTILO OBRIGATÓRIO:
             
             # MENÇÕES DIRETAS À IA
             if self.is_feature_enabled(channel, "chat") and self.auth.bot_nick.lower() in content_lower:
-                print(f"[DEBUG] Bot mencionado por {author}. Gerando resposta...")
+                logging.debug(f"[DEBUG] Bot mencionado por {author}. Gerando resposta...")
                 
                 if self.cookie_system:
                     self.cookie_system.handle_interaction(author.lower())
@@ -2031,7 +2034,7 @@ ESTILO OBRIGATÓRIO:
         self.running = True
         while self.running:
             try:
-                print("[INFO] Validando token antes de conectar...")
+                logging.info("[INFO] Validando token antes de conectar...")
                 self.auth.validate_and_refresh_token()
                 
                 self.ws = websocket.WebSocketApp(
@@ -2044,7 +2047,7 @@ ESTILO OBRIGATÓRIO:
                 self.ws.run_forever()
             except Exception as e:
                 print(f"[ERROR] WebSocket encontrou um erro: {e}")
-                print("[INFO] Tentando reconectar em 10 segundos...")
+                logging.info("[INFO] Tentando reconectar em 10 segundos...")
                 time.sleep(10)
 
     def on_open(self, ws):
@@ -2055,12 +2058,12 @@ ESTILO OBRIGATÓRIO:
         
         ws.send(f"PASS oauth:{token_for_send}\r\n")
         ws.send(f"NICK {self.auth.bot_nick}\r\n")
-        print(f"[AUTH] Autenticando como {self.auth.bot_nick} com token...")
+        logging.info(f"[AUTH] Autenticando como {self.auth.bot_nick} com token...")
         
         for channel in self.auth.channels:
             ws.send(f"JOIN #{channel}" + "\r\n")
             
-            print(f"[JOIN] Tentando juntar ao canal: #{channel}")
+            logging.info(f"[JOIN] Tentando juntar ao canal: #{channel}")
 
     def on_error(self, ws, error):
         """Handler para erros do WebSocket."""
@@ -2068,7 +2071,7 @@ ESTILO OBRIGATÓRIO:
 
     def on_close(self, ws, close_status_code, close_msg):
         """Handler para quando a conexao WebSocket é fechada."""
-        print(f"[INFO] Conexao WebSocket fechada. Codigo: {close_status_code}, Msg: {close_msg}")
+        logging.info(f"[INFO] Conexao WebSocket fechada. Codigo: {close_status_code}, Msg: {close_msg}")
 
     def _is_bot_online(self):
         """Retorna True se o bot estiver com WebSocket conectado à Twitch."""
@@ -2122,7 +2125,7 @@ ESTILO OBRIGATÓRIO:
         Thread secundário que verifica a cada 60s se os canais estão online.
         Renovação automática de Token em caso de erro 401.
         """
-        print("[Monitor] Iniciando monitoramento de status da stream...")
+        logging.info("[Monitor] Iniciando monitoramento de status da stream...")
         
         while self.running:
             for channel in self.auth.channels:
@@ -2148,7 +2151,7 @@ ESTILO OBRIGATÓRIO:
                             self.live_status[channel] = is_live
                             self.live_status_initialized.add(channel)
                             self._sync_comment_with_live_status(channel, is_live)
-                            print(f"[Monitor] Estado inicial de #{channel}: {'AO VIVO' if is_live else 'OFFLINE'} (sem trigger).")
+                            logging.info(f"[Monitor] Estado inicial de #{channel}: {'AO VIVO' if is_live else 'OFFLINE'} (sem trigger).")
                             continue
 
                         was_live = self.live_status.get(channel, False)
@@ -2159,28 +2162,28 @@ ESTILO OBRIGATÓRIO:
                         # Detecta transições apenas com bot online para evitar trigger após reset
                         if not self._is_bot_online():
                             if is_live != was_live:
-                                print(f"[Monitor] Mudança de status em #{channel} ignorada (bot offline).")
+                                logging.info(f"[Monitor] Mudança de status em #{channel} ignorada (bot offline).")
                             continue
 
                         if is_live and not was_live:
                             self._sync_comment_with_live_status(channel, is_live)
-                            print(f"[Monitor] {channel} entrou AO VIVO!")
+                            logging.info(f"[Monitor] {channel} entrou AO VIVO!")
                             self.social_dynamics.reset_drama_state(channel, reason="new_stream")
                             self._trigger_welcome_message(channel, self.get_live_context(channel))
                         elif not is_live and was_live:
                             self._sync_comment_with_live_status(channel, is_live)
-                            print(f"[Monitor] {channel} ficou OFFLINE!")
+                            logging.info(f"[Monitor] {channel} ficou OFFLINE!")
                             last_context = self.live_stream_context.get(channel, {})
                             self._trigger_goodbye_message(channel, last_context)
                             self.live_stream_context.pop(channel, None)
 
                     # Tratamento de Token Expirado
                     elif response.status_code == 401:
-                        print("[Monitor] Token expirado (401). Tentando renovação automática...")
+                        logging.info("[Monitor] Token expirado (401). Tentando renovação automática...")
                         
                         # Faz o refresh e atualiza o self.auth.access_token
                         if self.auth.validate_and_refresh_token():
-                            print("[Monitor] Token renovado com sucesso! Reiniciando WebSocket...")
+                            logging.info("[Monitor] Token renovado com sucesso! Reiniciando WebSocket...")
                             
                             # Força a desconexão do WebSocket. 
                             if self.ws:
@@ -2189,13 +2192,13 @@ ESTILO OBRIGATÓRIO:
                             # Espera um pouco para garantir que a reconexão ocorra
                             time.sleep(5)
                         else:
-                            print("[Monitor] Falha crítica ao renovar token. Tentando novamente em 60s.")
+                            logging.info("[Monitor] Falha crítica ao renovar token. Tentando novamente em 60s.")
 
                     else:
-                        print(f"[Monitor] Erro API Twitch: {response.status_code}")
+                        logging.info(f"[Monitor] Erro API Twitch: {response.status_code}")
                         
                 except Exception as e:
-                    print(f"[Monitor] Erro de conexão: {e}")
+                    logging.info(f"[Monitor] Erro de conexão: {e}")
             
             time.sleep(60)
             
