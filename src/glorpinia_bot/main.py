@@ -754,6 +754,8 @@ ESTILO OBRIGATÓRIO:
             "active_user_count": len(self.recent_user_activity.get(channel, {})),
         }
         target = args[0].lstrip("@").lower() if args else author.lower()
+        if command == "class" and args and args[0].isdigit():
+            target = author.lower()
         try:
             if command in {"level", "class", "ranking"}:
                 context["rpg_profile"] = self.user_rpg.get_profile(target)
