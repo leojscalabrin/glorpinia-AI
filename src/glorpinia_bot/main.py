@@ -65,6 +65,8 @@ class TwitchIRC:
     TOPIC_SIMILARITY_THRESHOLD = 0.72
     TOPIC_EXAMPLE_LIMIT = 5
     FEATURE_STATE_FILE = "channel_feature_states.json"
+    PING_USER_CACHE_FILE = "ping_user_cache.json"
+    PING_USER_CACHE_MAX_USERS = 100
 
     def __init__(self):
         # Core Auth (sempre necessário)
@@ -130,6 +132,8 @@ class TwitchIRC:
         self.processed_message_ids = deque(maxlen=500)
         self.recent_messages = {channel: deque(maxlen=100) for channel in self.auth.channels}
         self.recent_user_activity = {channel: {} for channel in self.auth.channels}
+        self._ping_user_cache_lock = threading.Lock()
+        self.ping_user_cache = self._load_ping_user_cache()
         self.last_bot_message_by_channel = {}
 
         # Status do bot por canal (VIP/mod/broadcaster), atualizado via USERSTATE.
@@ -707,8 +711,61 @@ ESTILO OBRIGATÓRIO:
         )
         t.start()
 
+    def _load_ping_user_cache(self):
+        """Carrega a última lista conhecida de usuários por canal, preservando-a entre reinícios."""
+        try:
+            with open(self.PING_USER_CACHE_FILE, "r", encoding="utf-8") as cache_file:
+                raw_cache = json.load(cache_file)
+            if not isinstance(raw_cache, dict):
+                return {}
+
+            cache = {}
+            for channel, users in raw_cache.items():
+                if not isinstance(users, dict):
+                    continue
+                normalized = {}
+                for nick, timestamp in users.items():
+                    nick = str(nick).strip().lower()
+                    try:
+                        last_seen = float(timestamp)
+                    except (TypeError, ValueError):
+                        continue
+                    if nick and nick not in self.IGNORED_NICKS:
+                        normalized[nick] = last_seen
+                if normalized:
+                    cache[str(channel).lower()] = dict(
+                        sorted(normalized.items(), key=lambda item: item[1], reverse=True)
+                        [:self.PING_USER_CACHE_MAX_USERS]
+                    )
+            logging.info("[PING] Cache persistente carregado: %s canal(is), %s usuário(s).",
+                         len(cache), sum(len(users) for users in cache.values()))
+            return cache
+        except FileNotFoundError:
+            logging.info("[PING] Cache persistente ainda não existe; será criado com as próximas mensagens.")
+        except Exception as exc:
+            logging.warning("[PING] Não foi possível carregar o cache persistente: %s", exc)
+        return {}
+
+    def _save_ping_user_cache(self):
+        """Persiste o cache usando substituição atômica para evitar JSON parcial."""
+        temp_path = f"{self.PING_USER_CACHE_FILE}.tmp"
+        try:
+            with self._ping_user_cache_lock:
+                with open(temp_path, "w", encoding="utf-8") as cache_file:
+                    json.dump(self.ping_user_cache, cache_file, ensure_ascii=False, indent=2)
+                    cache_file.flush()
+                    os.fsync(cache_file.fileno())
+                os.replace(temp_path, self.PING_USER_CACHE_FILE)
+        except Exception as exc:
+            logging.warning("[PING] Falha ao salvar cache persistente: %s", exc)
+            try:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+            except OSError:
+                pass
+
     def _get_recent_active_users(self, channel, window_sec=28800, exclude_nick=None):
-        """Retorna usuários únicos ativos na janela, sem depender do limite do deque."""
+        """Prioriza atividade na janela; usa a última lista persistida como fallback pós-reinício."""
         now = time.time()
         cutoff = now - window_sec
         bot_nick = (getattr(self.auth, "bot_nick", "") or "").lower()
@@ -722,17 +779,35 @@ ESTILO OBRIGATÓRIO:
             except (TypeError, ValueError):
                 activity.pop(nick, None)
                 continue
-            if last_seen < cutoff:
+            if timestamp < cutoff:
                 activity.pop(nick, None)
                 continue
             if nick == bot_nick or nick in self.IGNORED_NICKS or nick == excluded_nick:
                 continue
             candidates.append({
                 "nick": nick,
-                "last_seen": last_seen,
-                "age_sec": max(0, int(now - last_seen)),
+                "last_seen": timestamp,
+                "age_sec": max(0, int(now - timestamp)),
+                "cached_fallback": False,
             })
 
+        if candidates:
+            candidates.sort(key=lambda item: item["last_seen"], reverse=True)
+            return candidates
+
+        # Sem atividade recente em memória (comum logo após reiniciar), recupera
+        # a última lista conhecida. Os timestamps originais são mantidos: não
+        # fingimos que usuários antigos estiveram ativos agora.
+        cached_users = self.ping_user_cache.get(channel, {})
+        for nick, timestamp in cached_users.items():
+            if nick == bot_nick or nick in self.IGNORED_NICKS or nick == excluded_nick:
+                continue
+            candidates.append({
+                "nick": nick,
+                "last_seen": float(timestamp),
+                "age_sec": max(0, int(now - float(timestamp))),
+                "cached_fallback": True,
+            })
         candidates.sort(key=lambda item: item["last_seen"], reverse=True)
         return candidates
 
@@ -767,11 +842,16 @@ ESTILO OBRIGATÓRIO:
                 context["janela_segundos"] = 28800
                 context["solicitante_excluido"] = True
                 context["total_elegiveis"] = len(candidates)
+                context["origem_lista"] = (
+                    "cache persistido (fallback)" if candidates and candidates[0].get("cached_fallback")
+                    else "atividade recente em memória"
+                )
                 context["candidatos"] = [
                     {
                         "usuario": item["nick"],
-                        "ultima_atividade": datetime.fromtimestamp(item["last_seen"]).strftime("%H:%M:%S"),
+                        "ultima_atividade": datetime.fromtimestamp(item["last_seen"]).strftime("%d/%m %H:%M:%S"),
                         "ha_segundos": item["age_sec"],
+                        "veio_do_cache": item.get("cached_fallback", False),
                     }
                     for item in candidates
                 ]
@@ -803,12 +883,24 @@ ESTILO OBRIGATÓRIO:
             "content": content,
             "timestamp": timestamp
         })
+        normalized_author = (author or "").strip().lower()
         activity = self.recent_user_activity.setdefault(channel, {})
-        activity[author.lower()] = timestamp
+        activity[normalized_author] = timestamp
         cutoff = timestamp - 28800
         for nick, last_seen in list(activity.items()):
             if last_seen < cutoff:
                 activity.pop(nick, None)
+
+        bot_nick = (getattr(self.auth, "bot_nick", "") or "").lower()
+        if normalized_author and normalized_author != bot_nick and normalized_author not in self.IGNORED_NICKS:
+            channel_cache = self.ping_user_cache.setdefault(channel, {})
+            channel_cache[normalized_author] = timestamp
+            # Mantém os últimos 100 usuários por canal, inclusive entre reinícios.
+            self.ping_user_cache[channel] = dict(
+                sorted(channel_cache.items(), key=lambda item: item[1], reverse=True)
+                [:self.PING_USER_CACHE_MAX_USERS]
+            )
+            self._save_ping_user_cache()
     
     def _send_message_part(self, channel, part, delay):
         """[HELPER] Espera (em um thread) e envia uma parte da mensagem."""
