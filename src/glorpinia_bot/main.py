@@ -636,7 +636,7 @@ ESTILO OBRIGATÓRIO:
             badges = {b.split("/")[0] for b in tags.get("badges", "").split(",") if b}
             privileged = bool(badges & {"vip", "moderator", "broadcaster"})
             if self.bot_privileged_channels.get(channel) != privileged:
-                logging.info(f"[AUTH] Bot em #{channel}: privilegiado (VIP/mod)={privileged} badges={sorted(badges)}")
+                logging.debug(f"[AUTH] Bot em #{channel}: privilegiado (VIP/mod)={privileged} badges={sorted(badges)}")
             self.bot_privileged_channels[channel] = privileged
         except Exception as e:
             print(f"[ERROR] Falha ao interpretar USERSTATE: {e}")
@@ -751,7 +751,12 @@ ESTILO OBRIGATÓRIO:
             "content": content,
             "timestamp": timestamp
         })
-        self.recent_user_activity.setdefault(channel, {})[author.lower()] = timestamp
+        activity = self.recent_user_activity.setdefault(channel, {})
+        activity[author.lower()] = timestamp
+        cutoff = timestamp - 28800
+        for nick, last_seen in list(activity.items()):
+            if last_seen < cutoff:
+                activity.pop(nick, None)
     
     def _send_message_part(self, channel, part, delay):
         """[HELPER] Espera (em um thread) e envia uma parte da mensagem."""
@@ -782,7 +787,7 @@ ESTILO OBRIGATÓRIO:
             self.send_message(channel, message)
             return
 
-        logging.info(f"[INFO] Mensagem longa ({len(message)} chars). Dividindo...")
+        logging.debug(f"[Message] Mensagem longa ({len(message)} chars). Dividindo...")
         
         words = message.split()
         parts = []
@@ -1127,7 +1132,7 @@ ESTILO OBRIGATÓRIO:
             tag_name = match.group(2).strip()
             success, reason = self.user_tags.add_tag(target, tag_name)
             if success:
-                logging.info("[Tags] IA adicionou tag user=%s tag=%s channel=%s", target, tag_name, channel)
+                logging.debug("[Tags] IA adicionou tag user=%s tag=%s channel=%s", target, tag_name, channel)
             elif reason not in ("exists", "limit"):
                 logging.debug("[Tags] Sugestão ignorada user=%s reason=%s", target, reason)
             return ""
@@ -2179,7 +2184,7 @@ ESTILO OBRIGATÓRIO:
 
                     # Tratamento de Token Expirado
                     elif response.status_code == 401:
-                        logging.info("[Monitor] Token expirado (401). Tentando renovação automática...")
+                        logging.warning("[Monitor] Token expirado (401). Tentando renovação automática...")
                         
                         # Faz o refresh e atualiza o self.auth.access_token
                         if self.auth.validate_and_refresh_token():
@@ -2192,7 +2197,7 @@ ESTILO OBRIGATÓRIO:
                             # Espera um pouco para garantir que a reconexão ocorra
                             time.sleep(5)
                         else:
-                            logging.info("[Monitor] Falha crítica ao renovar token. Tentando novamente em 60s.")
+                            logging.error("[Monitor] Falha crítica ao renovar token. Tentando novamente em 60s.")
 
                     else:
                         logging.info(f"[Monitor] Erro API Twitch: {response.status_code}")
