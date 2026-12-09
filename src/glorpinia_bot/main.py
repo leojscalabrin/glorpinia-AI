@@ -621,7 +621,7 @@ ESTILO OBRIGATÓRIO:
         if self.ws and self.ws.sock and self.ws.sock.connected:
             full_msg = f"PRIVMSG #{channel} :{message}\r\n"
             self.ws.send(full_msg)
-            print(f"[BOT] {channel}: {message}")
+            logging.debug("[BOT] %s: %s", channel, message)
             self._register_recent_message(channel, self.auth.bot_nick, message)
             self.social_dynamics.register_bot_message(channel)
         else:
