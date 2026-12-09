@@ -741,6 +741,36 @@ ESTILO OBRIGATÓRIO:
         payload = json.dumps(details, ensure_ascii=False, default=str, sort_keys=True)
         manual_debug_logger.info("event=%s details=%s", event, payload)
 
+    def _build_manual_command_debug_context(self, channel, author, command, args):
+        """Coleta contexto útil sem alterar o comportamento do comando."""
+        context = {
+            "channel": channel,
+            "author": author,
+            "command": command,
+            "args": args,
+            "live": bool(self.live_status.get(channel, False)),
+            "feature_states": self.channel_feature_states.get(channel, {}),
+            "recent_message_count": len(self.recent_messages.get(channel, [])),
+            "active_user_count": len(self.recent_user_activity.get(channel, {})),
+        }
+        target = args[0].lstrip("@").lower() if args else author.lower()
+        try:
+            if command in {"level", "class", "ranking"}:
+                context["rpg_profile"] = self.user_rpg.get_profile(target)
+            if command == "tag":
+                context["user_tags"] = self.user_tags.get_tags(target)
+            if command == "balance" and self.cookie_system:
+                context["cookie_balance"] = self.cookie_system.get_cookies(target)
+            if command == "emote":
+                context["emote_state"] = self.emote_manager.get_debug_state(channel)
+            if command == "ping":
+                context["ping_candidates"] = len(self._get_recent_active_users(
+                    channel, window_sec=28800, exclude_nick=author
+                ))
+        except Exception as exc:
+            context["context_error"] = str(exc)
+        return context
+
     def _register_recent_message(self, channel, author, content):
         if channel not in self.recent_messages:
             self.recent_messages[channel] = deque(maxlen=100)
@@ -1226,10 +1256,12 @@ ESTILO OBRIGATÓRIO:
                     debug_command = parts[1].lower()
                     debug_args = parts[2:]
                     content = "*" + " ".join([debug_command] + debug_args)
-                    self._manual_debug_log("command_start", channel=channel, author=author,
-                                           command=debug_command, args=debug_args,
-                                           recent_message_count=len(self.recent_messages.get(channel, [])),
-                                           active_user_count=len(self.recent_user_activity.get(channel, {})))
+                    self._manual_debug_log(
+                        "command_start",
+                        **self._build_manual_command_debug_context(
+                            channel, author, debug_command, debug_args
+                        )
+                    )
                     parts = content.split()
                     command_raw = debug_command
 
