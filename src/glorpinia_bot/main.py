@@ -42,11 +42,20 @@ from .seventv_channel_sync import SevenTVChannelSync
 from .user_tags import UserTagManager
 from .user_rpg import UserRPGManager, CLASS_POOL
 
-log_level_name = os.getenv("GLORPINIA_LOG_LEVEL", "INFO").upper()
+log_level_name = os.getenv("GLORPINIA_LOG_LEVEL", "WARNING").upper()
 logging.basicConfig(
-    level=getattr(logging, log_level_name, logging.INFO),
+    level=getattr(logging, log_level_name, logging.WARNING),
     format="%(asctime)s:%(levelname)s:%(name)s:%(message)s"
 )
+
+manual_debug_logger = logging.getLogger("glorpinia.manual_debug")
+if not manual_debug_logger.handlers:
+    _debug_handler = logging.StreamHandler()
+    _debug_handler.setFormatter(logging.Formatter("%(asctime)s:DEBUG:%(name)s:%(message)s"))
+    manual_debug_logger.addHandler(_debug_handler)
+manual_debug_logger.setLevel(logging.INFO)
+manual_debug_logger.propagate = False
+
 
 class TwitchIRC:
     TOPIC_MIN_OCCURRENCES = 3
@@ -120,6 +129,7 @@ class TwitchIRC:
         # Cache e Utilitários
         self.processed_message_ids = deque(maxlen=500)
         self.recent_messages = {channel: deque(maxlen=100) for channel in self.auth.channels}
+        self.recent_user_activity = {channel: {} for channel in self.auth.channels}
         self.last_bot_message_by_channel = {}
 
         # Status do bot por canal (VIP/mod/broadcaster), atualizado via USERSTATE.
@@ -697,49 +707,51 @@ ESTILO OBRIGATÓRIO:
         )
         t.start()
 
-    def _get_recent_active_users(self, channel, window_sec=None):
-        """Retorna usuários únicos que enviaram mensagens no canal dentro da janela recente."""
-        if window_sec is None:
-            try:
-                window_sec = max(60, int(os.getenv("PING_ACTIVE_WINDOW_SEC", "600")))
-            except (TypeError, ValueError):
-                window_sec = 600
-
+    def _get_recent_active_users(self, channel, window_sec=28800, exclude_nick=None):
+        """Retorna usuários únicos ativos na janela, sem depender do limite do deque."""
         now = time.time()
         cutoff = now - window_sec
         bot_nick = (getattr(self.auth, "bot_nick", "") or "").lower()
-        seen = set()
-        active_users = []
+        excluded_nick = (exclude_nick or "").strip().lower()
+        activity = self.recent_user_activity.setdefault(channel, {})
+        candidates = []
 
-        for message in reversed(list(self.recent_messages.get(channel, []))):
-            author = (message.get("author") or "").strip()
-            author_key = author.lower()
-            timestamp = message.get("timestamp", 0)
-
-            if not author or author_key in seen:
-                continue
-            if author_key == bot_nick or author_key in self.IGNORED_NICKS:
-                continue
+        for nick, timestamp in list(activity.items()):
             try:
-                if float(timestamp) < cutoff:
-                    continue
+                last_seen = float(timestamp)
             except (TypeError, ValueError):
+                activity.pop(nick, None)
                 continue
+            if last_seen < cutoff:
+                activity.pop(nick, None)
+                continue
+            if nick == bot_nick or nick in self.IGNORED_NICKS or nick == excluded_nick:
+                continue
+            candidates.append({
+                "nick": nick,
+                "last_seen": last_seen,
+                "age_sec": max(0, int(now - last_seen)),
+            })
 
-            seen.add(author_key)
-            active_users.append(author)
+        candidates.sort(key=lambda item: item["last_seen"], reverse=True)
+        return candidates
 
-        return active_users
+    def _manual_debug_log(self, event, **details):
+        """Registra diagnósticos manuais no stdout da VM, nunca no chat."""
+        payload = json.dumps(details, ensure_ascii=False, default=str, sort_keys=True)
+        manual_debug_logger.info("event=%s details=%s", event, payload)
 
     def _register_recent_message(self, channel, author, content):
         if channel not in self.recent_messages:
             self.recent_messages[channel] = deque(maxlen=100)
 
+        timestamp = time.time()
         self.recent_messages[channel].append({
             "author": author,
             "content": content,
-            "timestamp": time.time()
+            "timestamp": timestamp
         })
+        self.recent_user_activity.setdefault(channel, {})[author.lower()] = timestamp
     
     def _send_message_part(self, channel, part, delay):
         """[HELPER] Espera (em um thread) e envia uma parte da mensagem."""
@@ -1193,11 +1205,47 @@ ESTILO OBRIGATÓRIO:
 
                 if not command_raw:
                     return
+
+                # *debug <comando> executa o comando normalmente e registra diagnóstico na VM.
+                debug_mode = command_raw == "debug"
+                if debug_mode:
+                    if author_lower not in self.admin_nicks:
+                        self.send_message(channel, f"@{author}, comando apenas para os chegados arnoldHalt")
+                        return
+                    if len(parts) == 1:
+                        social_summary, emote_summary, params_summary = self._format_admin_debug_message(channel)
+                        self._manual_debug_log("system_snapshot", channel=channel, author=author,
+                                               social=social_summary, emotes=emote_summary,
+                                               parameters=params_summary)
+                        return
+                    debug_command = parts[1].lower()
+                    debug_args = parts[2:]
+                    self._manual_debug_log("command_start", channel=channel, author=author,
+                                           command=debug_command, args=debug_args)
+                    parts = ["*" + debug_command] + debug_args
+                    command_raw = debug_command
+
                 if command_raw == "ping":
-                    candidates = self._get_recent_active_users(channel)
-                    if candidates:
-                        target = random.choice(candidates)
-                        self.send_message(channel, f"@{target} DinkDonk")
+                    candidates = self._get_recent_active_users(
+                        channel, window_sec=28800, exclude_nick=author
+                    )
+                    selected = random.choice(candidates) if candidates else None
+                    if debug_mode:
+                        self._manual_debug_log(
+                            "ping_candidates", channel=channel, requester=author,
+                            window_sec=28800, candidate_count=len(candidates),
+                            candidates=[{
+                                "nick": item["nick"],
+                                "last_seen": datetime.fromtimestamp(item["last_seen"]).isoformat(),
+                                "age_sec": item["age_sec"],
+                            } for item in candidates],
+                            requester_excluded=True,
+                            selected=selected["nick"] if selected else None,
+                        )
+                    if selected:
+                        self.send_message(channel, f"@{selected['nick']} DinkDonk")
+                    elif debug_mode:
+                        self._manual_debug_log("ping_no_candidates", channel=channel, requester=author)
                     return
 
                 if command_raw == "ranking":
@@ -1456,7 +1504,7 @@ ESTILO OBRIGATÓRIO:
                         "ranking": "Mostra os 5 usuários com maiores níveis e suas classes, quando tiverem.",
                         "class": "Veja a classe/lore ou escolha sua classe ao alcançar nível 10. Use *class, *class @nick ou *class 1/2/3.",
                         "tag": "Veja suas tags ou as de outro usuário. Ex: *tag ou *tag @nick.",
-                        "ping": "Marca aleatoriamente alguém que enviou mensagem nos últimos 10 minutos. Ex: *ping.",
+                        "ping": "Marca alguém ativo nas últimas 8 horas, exceto quem usou o comando. Ex: *ping.",
                         "check": "glorp checa status das features.",
                         "slots": "glorp aposte cookies! *slots [valor] (min 10).",
                         "duel": "glorp desafie alguém por cookies. *duel @nick [valor] (min 10).",
@@ -1765,7 +1813,7 @@ ESTILO OBRIGATÓRIO:
                     return
 
                 # COMANDOS DE ADMIN (Verificação)
-                admin_cmds = ["chat", "listen", "comment", "scan", "addcookie", "removecookie", "check", "debug"]
+                admin_cmds = ["chat", "listen", "comment", "scan", "addcookie", "removecookie", "check"]
                 
                 if command_raw in admin_cmds:
                     if author.lower() in self.admin_nicks:
@@ -1931,8 +1979,10 @@ ESTILO OBRIGATÓRIO:
                 self.listen_feature.trigger_manual_scan(channel)
                 return
             elif command_name == "debug":
-                social_summary, *_ = self._format_admin_debug_message(channel)
-                self.send_long_message(channel, f"[DEBUG] {social_summary}")
+                social_summary, emote_summary, params_summary = self._format_admin_debug_message(channel)
+                self._manual_debug_log("system_snapshot", channel=channel, author=author,
+                                       social=social_summary, emotes=emote_summary,
+                                       parameters=params_summary)
                 return
         
         # Comandos com 3 argumentos (*addcookie nick 10) -> len 3
