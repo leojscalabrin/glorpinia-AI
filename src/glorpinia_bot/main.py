@@ -737,40 +737,58 @@ ESTILO OBRIGATÓRIO:
         return candidates
 
     def _manual_debug_log(self, event, **details):
-        """Registra diagnósticos manuais no stdout da VM, nunca no chat."""
-        payload = json.dumps(details, ensure_ascii=False, default=str, sort_keys=True)
-        manual_debug_logger.info("event=%s details=%s", event, payload)
+        """Escreve diagnósticos manuais legíveis no log da VM, nunca no chat."""
+        manual_debug_logger.info("========== DEBUG: %s ==========", event.upper())
+        for key, value in details.items():
+            if isinstance(value, (dict, list, tuple)):
+                rendered = json.dumps(value, ensure_ascii=False, indent=2, default=str)
+                manual_debug_logger.info("  %s:\n%s", key, rendered)
+            else:
+                manual_debug_logger.info("  %s: %s", key, value)
 
     def _build_manual_command_debug_context(self, channel, author, command, args):
-        """Coleta contexto útil sem alterar o comportamento do comando."""
-        context = {
-            "channel": channel,
-            "author": author,
-            "command": command,
-            "args": args,
-            "live": bool(self.live_status.get(channel, False)),
-            "feature_states": self.channel_feature_states.get(channel, {}),
-            "recent_message_count": len(self.recent_messages.get(channel, [])),
-            "active_user_count": len(self.recent_user_activity.get(channel, {})),
-        }
+        """Inspeciona o estado relevante do comando sem executá-lo ou alterar dados."""
+        context = {"comando": command, "solicitante": author.lower()}
         target = args[0].lstrip("@").lower() if args else author.lower()
         if command == "class" and args and args[0].isdigit():
             target = author.lower()
+
+        if args:
+            context["argumentos"] = args
+
         try:
-            if command in {"level", "class", "ranking"}:
-                context["rpg_profile"] = self.user_rpg.get_profile(target)
-            if command == "tag":
-                context["user_tags"] = self.user_tags.get_tags(target)
-            if command == "balance" and self.cookie_system:
-                context["cookie_balance"] = self.cookie_system.get_cookies(target)
-            if command == "emote":
-                context["emote_state"] = self.emote_manager.get_debug_state(channel)
             if command == "ping":
-                context["ping_candidates"] = len(self._get_recent_active_users(
+                candidates = self._get_recent_active_users(
                     channel, window_sec=28800, exclude_nick=author
-                ))
+                )
+                selected = random.choice(candidates) if candidates else None
+                context["janela_segundos"] = 28800
+                context["solicitante_excluido"] = True
+                context["total_elegiveis"] = len(candidates)
+                context["candidatos"] = [
+                    {
+                        "usuario": item["nick"],
+                        "ultima_atividade": datetime.fromtimestamp(item["last_seen"]).strftime("%H:%M:%S"),
+                        "ha_segundos": item["age_sec"],
+                    }
+                    for item in candidates
+                ]
+                context["sorteio_simulado"] = selected["nick"] if selected else "nenhum elegível"
+            elif command == "tag":
+                context["usuario_consultado"] = target
+                context["tags_encontradas"] = self.user_tags.get_tags(target)
+            elif command in {"level", "class"}:
+                context["usuario_consultado"] = target
+                context["perfil_rpg"] = self.user_rpg.get_profile(target)
+            elif command == "balance" and self.cookie_system:
+                context["usuario_consultado"] = target
+                context["saldo_cookies"] = self.cookie_system.get_cookies(target)
+            elif command == "emote":
+                context["estado_emotes"] = self.emote_manager.get_debug_state(channel)
+            else:
+                context["inspecao_especifica"] = "Não há inspetor específico para este comando; nenhum comando foi executado."
         except Exception as exc:
-            context["context_error"] = str(exc)
+            context["erro_inspecao"] = f"{type(exc).__name__}: {exc}"
         return context
 
     def _register_recent_message(self, channel, author, content):
@@ -1243,7 +1261,7 @@ ESTILO OBRIGATÓRIO:
                 if not command_raw:
                     return
 
-                # *debug <comando> executa o comando normalmente e registra diagnóstico na VM.
+                # *debug <comando> apenas inspeciona; nunca encaminha o comando para execução.
                 debug_mode = command_raw == "debug"
                 if debug_mode:
                     if author_lower not in self.admin_nicks:
@@ -1251,43 +1269,30 @@ ESTILO OBRIGATÓRIO:
                         return
                     if len(parts) == 1:
                         social_summary, emote_summary, params_summary = self._format_admin_debug_message(channel)
-                        self._manual_debug_log("system_snapshot", channel=channel, author=author,
-                                               social=social_summary, emotes=emote_summary,
-                                               parameters=params_summary)
+                        self._manual_debug_log(
+                            "system_snapshot",
+                            canal=channel,
+                            social_dynamics=social_summary,
+                            emotes=emote_summary,
+                            parametros_drama=params_summary,
+                        )
                         return
+
                     debug_command = parts[1].lower()
                     debug_args = parts[2:]
-                    content = "*" + " ".join([debug_command] + debug_args)
-                    self._manual_debug_log(
-                        "command_start",
-                        **self._build_manual_command_debug_context(
-                            channel, author, debug_command, debug_args
-                        )
+                    diagnostics = self._build_manual_command_debug_context(
+                        channel, author, debug_command, debug_args
                     )
-                    parts = content.split()
-                    command_raw = debug_command
+                    self._manual_debug_log(f"comando_{debug_command}", **diagnostics)
+                    return
 
                 if command_raw == "ping":
                     candidates = self._get_recent_active_users(
                         channel, window_sec=28800, exclude_nick=author
                     )
                     selected = random.choice(candidates) if candidates else None
-                    if debug_mode:
-                        self._manual_debug_log(
-                            "ping_candidates", channel=channel, requester=author,
-                            window_sec=28800, candidate_count=len(candidates),
-                            candidates=[{
-                                "nick": item["nick"],
-                                "last_seen": datetime.fromtimestamp(item["last_seen"]).isoformat(),
-                                "age_sec": item["age_sec"],
-                            } for item in candidates],
-                            requester_excluded=True,
-                            selected=selected["nick"] if selected else None,
-                        )
                     if selected:
                         self.send_message(channel, f"@{selected['nick']} DinkDonk")
-                    elif debug_mode:
-                        self._manual_debug_log("ping_no_candidates", channel=channel, requester=author)
                     return
 
                 if command_raw == "ranking":
