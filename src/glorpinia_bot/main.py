@@ -132,7 +132,7 @@ class TwitchIRC:
         self.processed_message_ids = deque(maxlen=500)
         self.recent_messages = {channel: deque(maxlen=100) for channel in self.auth.channels}
         self.recent_user_activity = {channel: {} for channel in self.auth.channels}
-        self._ping_user_cache_lock = threading.Lock()
+        self._ping_user_cache_lock = threading.RLock()
         self.ping_user_cache = self._load_ping_user_cache()
         self.last_bot_message_by_channel = {}
 
@@ -904,11 +904,8 @@ ESTILO OBRIGATÓRIO:
                     sorted(channel_cache.items(), key=lambda item: item[1], reverse=True)
                     [:self.PING_USER_CACHE_MAX_USERS]
                 )
-                cache_snapshot = {
-                    cached_channel: dict(users)
-                    for cached_channel, users in self.ping_user_cache.items()
-                }
-            self._save_ping_user_cache(cache_snapshot)
+                # O lock é reentrante: mantém atualização e gravação na mesma ordem.
+                self._save_ping_user_cache()
     
     def _send_message_part(self, channel, part, delay):
         """[HELPER] Espera (em um thread) e envia uma parte da mensagem."""
