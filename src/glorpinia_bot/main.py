@@ -787,8 +787,8 @@ ESTILO OBRIGATÓRIO:
                 context["saldo_cookies"] = self.cookie_system.get_cookies(target)
             elif command == "emote":
                 context["estado_emotes"] = self.emote_manager.get_debug_state(channel)
-            else:
-                context["inspecao_especifica"] = "Não há inspetor específico para este comando; nenhum comando foi executado."
+            elif command == "ranking":
+                context["top_5_rpg"] = self.user_rpg.get_ranking(5)
         except Exception as exc:
             context["erro_inspecao"] = f"{type(exc).__name__}: {exc}"
         return context
