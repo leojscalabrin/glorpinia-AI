@@ -1978,8 +1978,11 @@ ESTILO OBRIGATÓRIO:
                             self.send_message(channel, f"xdd {msg}")
                     return
                 
-                # Se chegou aqui com *, é comando desconhecido
-                self.send_message(channel, "glorp Comando desconhecido. Use *commands")
+                # Só responde a comandos desconhecidos quando a mensagem contém
+                # exclusivamente o asterisco e uma palavra (ex.: *teste).
+                # Mensagens como "*teste teste" são ignoradas para evitar falsos positivos.
+                if len(parts) == 1:
+                    self.send_message(channel, "glorp Comando inválido. Use *commands")
                 return
             
             # MENÇÕES DIRETAS À IA
