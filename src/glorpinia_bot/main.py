@@ -1982,7 +1982,7 @@ ESTILO OBRIGATÓRIO:
                 # exclusivamente o asterisco e uma palavra (ex.: *teste).
                 # Mensagens como "*teste teste" são ignoradas para evitar falsos positivos.
                 if len(parts) == 1:
-                    self.send_message(channel, "glorp Comando desconhecido. Use *commands")
+                    self.send_message(channel, "glorp Comando inválido. Use *commands")
                 return
             
             # MENÇÕES DIRETAS À IA
