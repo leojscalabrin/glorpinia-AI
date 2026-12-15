@@ -1979,9 +1979,10 @@ ESTILO OBRIGATÓRIO:
                     return
                 
                 # Só responde a comandos desconhecidos quando a mensagem contém
-                # exclusivamente o asterisco e uma palavra (ex.: *teste).
-                # Mensagens como "*teste teste" são ignoradas para evitar falsos positivos.
-                if len(parts) == 1:
+                # exclusivamente o asterisco e uma palavra formada apenas por letras
+                # (ex.: *teste). Pontuação/emotes e mensagens com argumentos extras
+                # são ignorados para evitar falsos positivos.
+                if len(parts) == 1 and command_raw.isalpha():
                     self.send_message(channel, "glorp Comando inválido. Use *commands")
                 return
             
