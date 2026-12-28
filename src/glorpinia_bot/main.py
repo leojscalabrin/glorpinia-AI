@@ -659,9 +659,14 @@ ESTILO OBRIGATÓRIO:
     def can_send_emote_link(self, channel):
         """Libera links do 7TV somente com live confirmada offline e bot confirmado como não-VIP."""
         channel_key = (channel or "").strip().lower().lstrip("#")
-        if channel_key not in self.live_status_initialized:
+        live_channel_key = next(
+            (known_channel for known_channel in self.live_status_initialized
+             if known_channel.lower() == channel_key),
+            None,
+        )
+        if live_channel_key is None:
             return False, "ainda não consegui confirmar se a live está offline; tente novamente em instantes"
-        if self.live_status.get(channel_key) is not False:
+        if self.live_status.get(live_channel_key) is not False:
             return False, "o *emote só pode enviar links quando a live estiver offline"
         if channel_key not in self.bot_vip_channels:
             return False, "ainda não consegui confirmar a permissão do bot neste chat; tente novamente em instantes"
