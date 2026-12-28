@@ -28,7 +28,6 @@ class TarotReader:
         - Se estiver normal, interprete o significado clássico.
         - Use o simbolismo tradicional do tarô e a orientação sorteada.
         - Se a carta for "O Mundo", inclua uma referência breve ao meme ZA WARUDO de JoJo's Bizarre Adventure.
-        - Não mencione RPG, classes, níveis, XP, lore, tags, cookies ou saldo.
         - Não responda como Glorpinia nem como outra personalidade.
 
         **A TAREFA:**
