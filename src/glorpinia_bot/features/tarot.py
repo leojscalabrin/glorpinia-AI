@@ -38,7 +38,7 @@ class TarotReader:
     
     def read_fate(self, channel, requester, target_user=None):
         """
-        Sorteia uma carta (podendo ser invertida) e pede para a Glorphelia interpretar.
+        Sorteia uma carta (podendo ser invertida) e solicita uma interpretação tradicional de tarô.
         """
         subject = target_user.replace("@", "") if target_user else requester
         
