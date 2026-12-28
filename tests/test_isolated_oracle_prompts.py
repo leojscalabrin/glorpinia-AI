@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 from glorpinia_bot.features.eight_ball import EightBall
 from glorpinia_bot.features.tarot import TarotReader
-from glorpinia_bot.gemini_client import GeminiClient
 
 
 class IsolatedOraclePromptTests(unittest.TestCase):
@@ -28,44 +27,41 @@ class IsolatedOraclePromptTests(unittest.TestCase):
         self.assertNotIn("classe", prompt.lower())
         self.assertNotIn("tags persistentes", prompt.lower())
 
-    def test_isolated_gemini_response_skips_regular_context_pipeline(self):
+    def test_eight_ball_uses_isolated_generation_without_chat_context(self):
         calls = []
-        client = SimpleNamespace(
-            _generate_isolated_response=lambda channel, prompt: calls.append((channel, prompt)) or "Resposta isolada.",
-            _clean_response=lambda text: text.strip(),
+        bot = SimpleNamespace(
+            training_logger=SimpleNamespace(log_interaction=lambda *args: None),
+            gemini_client=SimpleNamespace(get_response=lambda **kwargs: calls.append(kwargs) or "@ana, É certo."),
+            send_long_message=lambda *args: None,
+            send_message=lambda *args: None,
         )
 
-        response = GeminiClient.get_response(
-            client,
-            query="Prompt fechado do comando.",
-            channel="canal",
-            author="ana",
-            memory_mgr=object(),
-            recent_history=[{"timestamp": 0, "author": "x", "content": "RPG"}],
-            injection_context={"user_tags": ["tag RPG"]},
-            economy_context={"balance": -999},
-            live_context={"lore": "lore"},
-            isolated_prompt=True,
+        EightBall(bot)._generate_response_thread("Vou conseguir?", "canal", "ana")
+
+        self.assertTrue(calls[0].get("isolated_prompt"))
+        self.assertNotIn("memory_mgr", calls[0])
+        self.assertNotIn("live_context", calls[0])
+
+    def test_tarot_uses_isolated_generation_without_chat_context(self):
+        from unittest.mock import patch
+
+        calls = []
+        bot = SimpleNamespace(
+            cookie_system=None,
+            gemini_client=SimpleNamespace(get_response=lambda **kwargs: calls.append(kwargs) or "A mudança se aproxima."),
+            send_message=lambda *args: None,
+            send_long_message=lambda *args: None,
         )
 
-        self.assertEqual(response, "@ana, Resposta isolada.")
-        self.assertEqual(calls, [("canal", "Prompt fechado do comando.")])
+        with patch("glorpinia_bot.features.tarot.time.sleep"), patch(
+            "glorpinia_bot.features.tarot.random.choice",
+            side_effect=["O Louco (0)", False],
+        ):
+            TarotReader(bot).read_fate("canal", "ana")
 
-    def test_isolated_gemini_system_author_does_not_get_mention_prefix(self):
-        client = SimpleNamespace(
-            _generate_isolated_response=lambda channel, prompt: "Leitura de tarô.",
-            _clean_response=lambda text: text.strip(),
-        )
-
-        response = GeminiClient.get_response(
-            client,
-            query="Prompt fechado.",
-            channel="canal",
-            author="system",
-            isolated_prompt=True,
-        )
-
-        self.assertEqual(response, "Leitura de tarô.")
+        self.assertTrue(calls[0].get("isolated_prompt"))
+        self.assertNotIn("memory_mgr", calls[0])
+        self.assertNotIn("live_context", calls[0])
 
 
 if __name__ == "__main__":
