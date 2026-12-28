@@ -288,6 +288,8 @@ REGRAS DE PERDA (TAKE):
 - Só considere uma perda quando a interação atual justificar claramente uma punição.
 - Nunca retire cookies de quem está com saldo zero ou negativo.
 - Nunca retire mais de 10% do saldo positivo do usuário nem mais de 25 cookies em uma transação.
+- Saldos abaixo de 10 cookies não sofrem retirada automática.
+- O mesmo usuário só pode receber uma punição de cookies a cada 24 horas, mesmo que outra pessoa ou outro canal tente aplicá-la.
 - Nunca crie dívidas, empréstimos ou saldos negativos. O sistema bloqueia qualquer retirada acima do saldo disponível.
 - Usuários com saldo negativo antigo só podem recuperar o saldo por meio de créditos; não continue punindo nem mencione a dívida sem relevância.
 O level representa familiaridade e participação acumulada no chat; não é autorização para recompensas ou punições desproporcionais.
