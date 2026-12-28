@@ -138,13 +138,29 @@ class SteamInfo:
 
         return "glorp " + " | ".join(parts)
 
+    @staticmethod
+    def _append_store_link(message, appid, allowed):
+        if not allowed or not appid:
+            return message
+        return f"{message} | https://store.steampowered.com/app/{appid}/"
+
+    def _send_result(self, channel, message, appid=None):
+        can_send_link = bool(
+            appid and getattr(self.bot, "can_send_steam_link", lambda _channel: False)(channel)
+        )
+        self.bot.send_message(
+            channel,
+            self._append_store_link(message, appid, can_send_link),
+        )
+
 
     def _fetch_and_send(self, channel, author, query):
         normalized = query.strip().lower()
 
         cached = self._cache.get(normalized)
         if cached and (time.time() - cached[0]) < CACHE_TTL_SECONDS:
-            self.bot.send_message(channel, cached[1])
+            cached_appid = cached[2] if len(cached) > 2 else None
+            self._send_result(channel, cached[1], cached_appid)
             return
 
         try:
@@ -167,8 +183,9 @@ class SteamInfo:
             message = self._build_message(appid, details, review_summary)
             message = f"@{author} {message}"
 
-            self._cache[normalized] = (time.time(), message)
-            self.bot.send_message(channel, message)
+            # Cacheia os dados sem decidir a permissão do link: VIP/live podem mudar.
+            self._cache[normalized] = (time.time(), message, appid)
+            self._send_result(channel, message, appid)
 
         except Exception as e:
             logging.error("[SteamInfo] Falha ao buscar '%s': %s", query, e)
