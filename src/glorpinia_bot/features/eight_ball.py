@@ -37,7 +37,6 @@ class EightBall:
 
         **REGRAS**
         - Máximo de uma frase.
-        - Não mencione RPG, classes, níveis, XP, lore, tags, cookies ou saldo.
         - Não dê conselhos longos nem explique o raciocínio.
         - Não responda como Glorpinia ou qualquer outra personalidade.
         - Não use emotes nem prefixos.
