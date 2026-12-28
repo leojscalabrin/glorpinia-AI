@@ -1523,7 +1523,6 @@ ESTILO OBRIGATÓRIO:
 
 
                 if command_raw == "8ball":
-                    self.social_dynamics.add_memory_loop(channel=channel, topic="previsões duvidosas do 8ball", users=[author_lower], weight=0.45)
                     question = " ".join(parts[1:])
                     if not question:
                         self.send_message(channel, f"@{author}, faça uma pergunta! glorp")
@@ -1690,7 +1689,6 @@ ESTILO OBRIGATÓRIO:
                     return
                 
                 if command_raw == "fortune" or command_raw == "tarot":
-                    self.social_dynamics.add_memory_loop(channel=channel, topic="tarot e previsões", users=[author_lower], weight=0.45)
                     target = None
                     if len(parts) > 1:
                         target = parts[1]
@@ -1822,13 +1820,20 @@ ESTILO OBRIGATÓRIO:
                         return
 
                     current_balance = self.cookie_system.get_cookies(author_lower)
-                    self.cookie_system.remove_cookies(author_lower, 100)
-                    self.raffle_tickets.append(author_lower)
+                    if current_balance < 100:
+                        self.send_message(
+                            channel,
+                            f"@{author}, você precisa de 100🍪 para comprar um ticket. Saldo atual: {current_balance}🍪. poor",
+                        )
+                        return
 
-                    if current_balance >= 100:
-                        self.send_message(channel, f"{author} comprou um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
-                    else:
-                        self.send_message(channel, f"{author} fez um empréstimo para comprar um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
+                    removed = self.cookie_system.remove_cookies(author_lower, 100)
+                    if removed != 100:
+                        self.send_message(channel, f"@{author}, não foi possível confirmar o pagamento do ticket. Tente novamente.")
+                        return
+
+                    self.raffle_tickets.append(author_lower)
+                    self.send_message(channel, f"{author} comprou um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
                     return
 
                 if command_raw == "sorteio":
@@ -2002,31 +2007,9 @@ ESTILO OBRIGATÓRIO:
                     # Convertendo Deque para List para a IA poder ler
                     recent_history_list = list(self.recent_messages.get(channel, []))
                     
+                    # O Gemini recebe apenas o status econômico resumido, nunca saldos numéricos.
+                    # O contexto é derivado com segurança dentro de get_response().
                     economy_context = None
-                    if self.cookie_system:
-                        balance_notes = []
-                        # Pega o saldo de quem falou
-                        author_bal = self.cookie_system.get_cookies(author.lower())
-                        balance_notes.append(f"{author}: {author_bal}🍪")
-                        
-                        # Tenta pegar o saldo de alguém que ele mencionou na mensagem
-                        for w in content_lower.split():
-                            if w.startswith("@"):
-                                target_nick = w.replace("@", "").strip()
-                                if target_nick and target_nick != self.auth.bot_nick.lower():
-                                    target_bal = self.cookie_system.get_cookies(target_nick)
-                                    balance_notes.append(f"{target_nick}: {target_bal}🍪")
-                        
-                        if balance_notes:
-                            unique_notes = sorted(set(balance_notes))
-                            economy_context = {
-                                "balances": unique_notes,
-                                "instruction": (
-                                    "Saldo pode ser usado apenas se fizer sentido com o tom e assunto da conversa; "
-                                    "não transformar toda resposta em cobrança. "
-                                    "Se balance < 0, trate como contexto opcional e não como gatilho automático de punição."
-                                ),
-                            }
                     
                     if self.gemini_client and self.memory_mgr:
                         explicit_mentions = []
@@ -2145,8 +2128,11 @@ ESTILO OBRIGATÓRIO:
                     self.cookie_system.add_cookies(target, val, award_xp=False)
                     self.send_message(channel, f"glorp +{val} 🍪  para {target}.")
                 elif command_name == "removecookie":
-                    self.cookie_system.remove_cookies(target, val, award_xp=False)
-                    self.send_message(channel, f"glorp -{val} 🍪  de {target}.")
+                    removed = self.cookie_system.remove_cookies(target, val, award_xp=False)
+                    if removed:
+                        self.send_message(channel, f"glorp -{removed} 🍪  de {target}.")
+                    else:
+                        self.send_message(channel, f"glorp Nenhum cookie removido de {target}; saldo insuficiente ou zerado.")
                 return
             except ValueError:
                 self.send_message(channel, "glorp Valor inválido.")

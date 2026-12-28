@@ -36,7 +36,7 @@ class FortuneCookieTests(unittest.TestCase):
         bot.memory_mgr = object()
         bot.get_live_context = lambda ch: None
 
-        def get_response(query, channel, author, memory_mgr, skip_search, live_context, **kwargs):
+        def get_response(query, channel, author, memory_mgr=None, skip_search=False, live_context=None, **kwargs):
             bot.prompts.append(query)
             bot.response_kwargs.append(kwargs)
             return response
@@ -67,6 +67,7 @@ class FortuneCookieTests(unittest.TestCase):
         self.assertNotIn(" - ", bot.sent[0])
         self.assertEqual(bot.cookies, [("ana", 4)])
         self.assertEqual(bot.response_kwargs[0].get("disable_cookie_actions"), True)
+        self.assertEqual(bot.response_kwargs[0].get("isolated_prompt"), True)
 
     # ---- comentário ----
     def test_prompt_no_longer_asks_for_a_persona_comment(self):
@@ -77,7 +78,10 @@ class FortuneCookieTests(unittest.TestCase):
         self.assertIn("Não inclua comentário, explicação", prompt)
         self.assertIn("Não gere números de sorte", prompt)
         self.assertIn("sem prefixo, menção ou nome do usuário", prompt)
-        self.assertIn("Não conceda, retire ou mencione cookies", prompt)
+        self.assertNotIn("COOKIE:", prompt)
+        self.assertNotIn("classe", prompt.lower())
+        self.assertNotIn("rpg", prompt.lower())
+        self.assertNotIn("tags", prompt.lower())
 
     def test_comment_is_removed_even_if_the_model_ignores_the_prompt(self):
         bot = self._run(OLD_STYLE)

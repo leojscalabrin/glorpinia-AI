@@ -105,8 +105,10 @@ class Slots:
 
         self.cooldowns[user] = now
         
-        # Deduz a aposta
-        self.bot.cookie_system.remove_cookies(user, bet_amount)
+        # Deduz a aposta de forma atômica; não gira se o saldo mudou durante a validação.
+        removed = self.bot.cookie_system.remove_cookies(user, bet_amount)
+        if removed != bet_amount:
+            return f"@{user}, seu saldo mudou ou ficou insuficiente para essa aposta. poor"
 
         # Gira
         result = random.choices(self.symbol_keys, weights=self.symbol_weights, k=3)

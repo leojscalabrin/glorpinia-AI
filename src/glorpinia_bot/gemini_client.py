@@ -54,11 +54,12 @@ class GeminiClient:
     """
     RECENT_HISTORY_WINDOW_SECONDS = 120
     RECENT_HISTORY_FALLBACK_COUNT = 15
-    COOKIE_PENALTY_COOLDOWN_SECONDS = 45
+    COOKIE_PENALTY_COOLDOWN_SECONDS = 24 * 60 * 60
 
     def __init__(self, personality_profile):
         self.base_profile = personality_profile
         self.models_cache = {}
+        self.isolated_models_cache = {}
         self.instructions_cache = {}
         self.cookie_system = None 
         self.glitch_chance = 0.10
@@ -173,6 +174,10 @@ class GeminiClient:
         Priorize responder diretamente à mensagem e ao tom do usuário antes de qualquer ação de economia.
         Só mencione saldo/cookies/dívida quando isso for relevante para o assunto atual.
         Evite punições repetitivas em mensagens positivas ou neutras.
+        Nunca retire cookies de quem está com saldo zero ou negativo; dívidas antigas só podem ser recuperadas por créditos.
+        Uma retirada de cookies nunca pode exceder 10% do saldo positivo nem 25 cookies por transação; saldos abaixo de 10 não sofrem retirada automática.
+        O mesmo usuário só pode receber uma punição de cookies a cada 24 horas, mesmo que outra pessoa ou outro canal tente aplicá-la.
+        Não incentive transferências que deixem o remetente sem saldo suficiente.
         Varie sua reação para não centralizar a conversa em dívida.
         Exemplo positivo: se o usuário elogiar a live, agradeça/comente o elogio sem cobrar dívida do nada.
         Exemplo negativo: se o usuário elogiar a live, não ignore o elogio para responder apenas com cobrança/punição.
@@ -200,6 +205,33 @@ class GeminiClient:
             "instruction": final_instruction
         }
         return final_instruction
+
+    def _get_isolated_model(self, channel_name):
+        """Modelo sem perfil, lore de canal, memória, RPG, tags ou contexto econômico."""
+        if channel_name not in self.isolated_models_cache:
+            self.isolated_models_cache[channel_name] = GenAIModel(
+                genai_client,
+                model_name="gemini-flash-lite-latest",
+                generation_config=self.generation_config,
+                safety_settings=self.safety_settings,
+                system_instruction=(
+                    "Siga estritamente as instruções específicas da tarefa fornecida pelo usuário. "
+                    "Não acrescente contexto externo nem altere o formato solicitado."
+                ),
+            )
+        return self.isolated_models_cache[channel_name]
+
+    def _generate_isolated_response(self, channel, task_prompt):
+        """Gera respostas utilitárias sem injetar o contexto geral da Glorpinia."""
+        try:
+            model = self._get_isolated_model(channel)
+            response = model.generate_content(task_prompt)
+            if response.candidates and self._is_stop_finish(response.candidates[0].finish_reason):
+                return (response.text or "").strip()
+            logging.warning("[Gemini] Geração isolada bloqueada ou vazia channel=%s", channel)
+        except Exception as exc:
+            logging.warning("[Gemini] Falha na geração isolada channel=%s error=%s", channel, exc)
+        return ""
 
     def _get_model_for_channel(self, channel_name):
         if channel_name in self.models_cache:
@@ -234,6 +266,7 @@ class GeminiClient:
         allow_cookie_actions=False,
         bypass_cookie_penalty_cooldown=False,
         disable_cookie_actions=False,
+        isolated_prompt=False,
     ):
         """
         Gera uma resposta. 
@@ -242,7 +275,21 @@ class GeminiClient:
         Se falhar -> Usa Desculpa Estática.
         """
         clean_query = query.replace(f"@{author}", "").strip()
-        
+
+        # Comandos de oráculo são tarefas fechadas: não recebem perfil principal,
+        # lore do canal, histórico, memória, RAG, tags, RPG, economia ou glitches.
+        if isolated_prompt:
+            generated = self._generate_isolated_response(channel, query)
+            generated = self._clean_response(generated)
+            if self.cookie_system:
+                generated = self.cookie_system.strip_cookie_commands(generated)
+            generated = re.sub(r"\[\[USER_TAG:[^\]]+\]\]", "", generated).strip()
+            if not generated:
+                generated = "Os símbolos estão em silêncio desta vez. Tente novamente."
+            if author.lower() == "system":
+                return generated
+            return f"@{author}, {generated}"
+
         # --- Contextos (Chat, Memória, Web) ---
         chat_context_str = ""
         if recent_history:
@@ -331,7 +378,13 @@ class GeminiClient:
             try:
                 balance = self.cookie_system.get_cookies(author) if self.cookie_system else None
                 if balance is not None:
-                    tag_context_parts.append(f"Situação econômica de @{author}: {'endividado' if balance < 0 else 'saldo positivo' if balance > 0 else 'sem saldo'} (saldo numérico: {balance}).")
+                    if balance < 0:
+                        economy_status = "saldo negativo legado; não retire nem transfira cookies deste usuário; somente créditos podem recuperar o saldo"
+                    elif balance == 0:
+                        economy_status = "saldo zerado; não retire cookies"
+                    else:
+                        economy_status = "saldo positivo; qualquer retirada é limitada pelo sistema a no máximo 10% do saldo e 25 cookies"
+                    tag_context_parts.append(f"Situação econômica de @{author}: {economy_status}. Não cite o saldo numérico.")
             except Exception:
                 pass
             # Considere também os perfis de quem foi explicitamente mencionado na mensagem.
@@ -495,7 +548,8 @@ class GeminiClient:
         bypass_cooldown: bool = False,
     ) -> str:
         """
-        Aplica controle temporal leve por canal/autor para evitar punições repetidas.
+        Limita punições a uma por alvo a cada 24 horas, independentemente do canal
+        ou de quem provocou a resposta.
         """
         if not generated_text:
             return generated_text
@@ -504,8 +558,11 @@ class GeminiClient:
         if not matches:
             return generated_text
 
-        # Penalty cooldown is global per user, not per channel, to prevent cross-chat duplicate punishments.
-        key = author.lower()
+        take_target = next(
+            (user.lower() for action, user, _ in matches if action.upper() == "TAKE"),
+            None,
+        )
+        key = take_target or author.lower()
         now = time.time()
         state = self._cookie_guard_state.get(
             key,
@@ -521,16 +578,15 @@ class GeminiClient:
             state["last_debt_mention_ts"] = now
             state["last_valid_trigger_ts"] = now
 
-        has_take_command = any(action.upper() == "TAKE" for action, _, _ in matches)
-        if not has_take_command:
+        if not take_target:
             self._cookie_guard_state[key] = state
             return generated_text
 
         if bypass_cooldown:
             logging.debug(
-                "[Gemini] Cookie guard liberou TAKE com bypass de cooldown channel=%s author=%s",
+                "[Gemini] Cookie guard liberou TAKE com bypass de cooldown channel=%s target=%s",
                 channel,
-                author,
+                take_target,
             )
             return generated_text
 
@@ -542,9 +598,9 @@ class GeminiClient:
 
         if debt_mention_recent or recent_take_without_new_trigger:
             logging.info(
-                "[Gemini] Cookie guard bloqueou TAKE repetitivo channel=%s author=%s debt_recent=%s take_recent=%s",
+                "[Gemini] Cookie guard bloqueou TAKE repetitivo channel=%s target=%s debt_recent=%s take_recent=%s",
                 channel,
-                author,
+                take_target,
                 debt_mention_recent,
                 recent_take_without_new_trigger,
             )
