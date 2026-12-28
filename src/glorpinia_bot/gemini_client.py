@@ -282,7 +282,7 @@ class GeminiClient:
             generated = self._clean_response(generated)
             if self.cookie_system:
                 generated = self.cookie_system.strip_cookie_commands(generated)
-            generated = re.sub(r"\\[\\[USER_TAG:[^\\]]+\\]\\]", "", generated).strip()
+            generated = re.sub(r"\[\[USER_TAG:[^\]]+\]\]", "", generated).strip()
             if not generated:
                 generated = "Os símbolos estão em silêncio desta vez. Tente novamente."
             if author.lower() == "system":
