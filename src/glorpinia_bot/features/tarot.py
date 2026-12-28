@@ -25,7 +25,10 @@ class TarotReader:
             if self.bot.cookie_system.get_cookies(requester) < cost:
                 self.bot.send_message(channel, f"@{requester}, os espíritos exigem pagamento. Custa {cost} cookies! Stare")
                 return
-            self.bot.cookie_system.remove_cookies(requester, cost)
+            removed = self.bot.cookie_system.remove_cookies(requester, cost)
+            if removed != cost:
+                self.bot.send_message(channel, f"@{requester}, saldo insuficiente para consultar os arcanos. São necessários {cost} cookies.")
+                return
 
         # Sorteio da Carta
         card_name = random.choice(self.major_arcana)
