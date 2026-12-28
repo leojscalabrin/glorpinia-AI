@@ -54,7 +54,7 @@ class GeminiClient:
     """
     RECENT_HISTORY_WINDOW_SECONDS = 120
     RECENT_HISTORY_FALLBACK_COUNT = 15
-    COOKIE_PENALTY_COOLDOWN_SECONDS = 45
+    COOKIE_PENALTY_COOLDOWN_SECONDS = 24 * 60 * 60
 
     def __init__(self, personality_profile):
         self.base_profile = personality_profile
@@ -547,7 +547,8 @@ class GeminiClient:
         bypass_cooldown: bool = False,
     ) -> str:
         """
-        Aplica controle temporal leve por canal/autor para evitar punições repetidas.
+        Limita punições a uma por alvo a cada 24 horas, independentemente do canal
+        ou de quem provocou a resposta.
         """
         if not generated_text:
             return generated_text
@@ -556,8 +557,11 @@ class GeminiClient:
         if not matches:
             return generated_text
 
-        # Penalty cooldown is global per user, not per channel, to prevent cross-chat duplicate punishments.
-        key = author.lower()
+        take_target = next(
+            (user.lower() for action, user, _ in matches if action.upper() == "TAKE"),
+            None,
+        )
+        key = take_target or author.lower()
         now = time.time()
         state = self._cookie_guard_state.get(
             key,
@@ -573,16 +577,15 @@ class GeminiClient:
             state["last_debt_mention_ts"] = now
             state["last_valid_trigger_ts"] = now
 
-        has_take_command = any(action.upper() == "TAKE" for action, _, _ in matches)
-        if not has_take_command:
+        if not take_target:
             self._cookie_guard_state[key] = state
             return generated_text
 
         if bypass_cooldown:
             logging.debug(
-                "[Gemini] Cookie guard liberou TAKE com bypass de cooldown channel=%s author=%s",
+                "[Gemini] Cookie guard liberou TAKE com bypass de cooldown channel=%s target=%s",
                 channel,
-                author,
+                take_target,
             )
             return generated_text
 
@@ -594,9 +597,9 @@ class GeminiClient:
 
         if debt_mention_recent or recent_take_without_new_trigger:
             logging.info(
-                "[Gemini] Cookie guard bloqueou TAKE repetitivo channel=%s author=%s debt_recent=%s take_recent=%s",
+                "[Gemini] Cookie guard bloqueou TAKE repetitivo channel=%s target=%s debt_recent=%s take_recent=%s",
                 channel,
-                author,
+                take_target,
                 debt_mention_recent,
                 recent_take_without_new_trigger,
             )
