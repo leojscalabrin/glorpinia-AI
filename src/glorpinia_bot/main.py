@@ -2007,31 +2007,9 @@ ESTILO OBRIGATÓRIO:
                     # Convertendo Deque para List para a IA poder ler
                     recent_history_list = list(self.recent_messages.get(channel, []))
                     
+                    # O Gemini recebe apenas o status econômico resumido, nunca saldos numéricos.
+                    # O contexto é derivado com segurança dentro de get_response().
                     economy_context = None
-                    if self.cookie_system:
-                        balance_notes = []
-                        # Pega o saldo de quem falou
-                        author_bal = self.cookie_system.get_cookies(author.lower())
-                        balance_notes.append(f"{author}: {author_bal}🍪")
-                        
-                        # Tenta pegar o saldo de alguém que ele mencionou na mensagem
-                        for w in content_lower.split():
-                            if w.startswith("@"):
-                                target_nick = w.replace("@", "").strip()
-                                if target_nick and target_nick != self.auth.bot_nick.lower():
-                                    target_bal = self.cookie_system.get_cookies(target_nick)
-                                    balance_notes.append(f"{target_nick}: {target_bal}🍪")
-                        
-                        if balance_notes:
-                            unique_notes = sorted(set(balance_notes))
-                            economy_context = {
-                                "balances": unique_notes,
-                                "instruction": (
-                                    "Saldo pode ser usado apenas se fizer sentido com o tom e assunto da conversa; "
-                                    "não transformar toda resposta em cobrança. "
-                                    "Se balance < 0, trate como contexto opcional e não como gatilho automático de punição."
-                                ),
-                            }
                     
                     if self.gemini_client and self.memory_mgr:
                         explicit_mentions = []
