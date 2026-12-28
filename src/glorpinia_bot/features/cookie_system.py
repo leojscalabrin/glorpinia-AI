@@ -385,12 +385,12 @@ class CookieSystem:
                     sign = "+"
                     actual_amount = amount if applied else 0
                 elif action == "TAKE":
-                    # Penalidade limitada a 10% do saldo (mínimo 1), com teto absoluto
-                    # de 25 cookies e sem possibilidade de saldo negativo.
+                    # Penalidade limitada a 10% do saldo, com teto absoluto de
+                    # 25 cookies. Saldos abaixo de 10 não podem sofrer retirada.
                     balance = self.get_cookies(user)
                     penalty_limit = min(
                         self.MAX_AI_COOKIE_PENALTY,
-                        max(1, balance // 10),
+                        max(0, balance // 10),
                         max(0, balance),
                     )
                     requested_amount = min(amount, penalty_limit)
