@@ -366,14 +366,14 @@ class CookieSystem:
                 user = user.lower().strip()
                 amount = int(amount_str)
                 sign = "+"
-                manager = getattr(self.bot, "user_rpg", None)
-                get_limit = getattr(manager, "get_ai_cookie_transaction_limit", None)
-                max_transaction = get_limit(user) if callable(get_limit) else 999
 
                 if amount <= 0:
                     continue
 
                 if action == "GIVE":
+                    manager = getattr(self.bot, "user_rpg", None)
+                    get_limit = getattr(manager, "get_ai_cookie_transaction_limit", None)
+                    max_transaction = get_limit(user) if callable(get_limit) else 999
                     if amount > max_transaction:
                         logging.warning(
                             "[AI-BANK] Recompensa acima do limite dinâmico nick=%s level_limit=%s requested=%s",
