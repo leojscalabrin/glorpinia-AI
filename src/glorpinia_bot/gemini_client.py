@@ -175,7 +175,8 @@ class GeminiClient:
         Só mencione saldo/cookies/dívida quando isso for relevante para o assunto atual.
         Evite punições repetitivas em mensagens positivas ou neutras.
         Nunca retire cookies de quem está com saldo zero ou negativo; dívidas antigas só podem ser recuperadas por créditos.
-        Uma retirada de cookies nunca pode exceder 10% do saldo positivo nem 25 cookies por transação; o sistema também impede saldo negativo.
+        Uma retirada de cookies nunca pode exceder 10% do saldo positivo nem 25 cookies por transação; saldos abaixo de 10 não sofrem retirada automática.
+        O mesmo usuário só pode receber uma punição de cookies a cada 24 horas, mesmo que outra pessoa ou outro canal tente aplicá-la.
         Não incentive transferências que deixem o remetente sem saldo suficiente.
         Varie sua reação para não centralizar a conversa em dívida.
         Exemplo positivo: se o usuário elogiar a live, agradeça/comente o elogio sem cobrar dívida do nada.
