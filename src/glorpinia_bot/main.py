@@ -1822,13 +1822,20 @@ ESTILO OBRIGATÓRIO:
                         return
 
                     current_balance = self.cookie_system.get_cookies(author_lower)
-                    self.cookie_system.remove_cookies(author_lower, 100)
-                    self.raffle_tickets.append(author_lower)
+                    if current_balance < 100:
+                        self.send_message(
+                            channel,
+                            f"@{author}, você precisa de 100🍪 para comprar um ticket. Saldo atual: {current_balance}🍪. poor",
+                        )
+                        return
 
-                    if current_balance >= 100:
-                        self.send_message(channel, f"{author} comprou um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
-                    else:
-                        self.send_message(channel, f"{author} fez um empréstimo para comprar um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
+                    removed = self.cookie_system.remove_cookies(author_lower, 100)
+                    if removed != 100:
+                        self.send_message(channel, f"@{author}, não foi possível confirmar o pagamento do ticket. Tente novamente.")
+                        return
+
+                    self.raffle_tickets.append(author_lower)
+                    self.send_message(channel, f"{author} comprou um ticket para o sorteio do oziell thomeFat thumbsUp0 (-100 🍪)")
                     return
 
                 if command_raw == "sorteio":
@@ -2145,8 +2152,11 @@ ESTILO OBRIGATÓRIO:
                     self.cookie_system.add_cookies(target, val, award_xp=False)
                     self.send_message(channel, f"glorp +{val} 🍪  para {target}.")
                 elif command_name == "removecookie":
-                    self.cookie_system.remove_cookies(target, val, award_xp=False)
-                    self.send_message(channel, f"glorp -{val} 🍪  de {target}.")
+                    removed = self.cookie_system.remove_cookies(target, val, award_xp=False)
+                    if removed:
+                        self.send_message(channel, f"glorp -{removed} 🍪  de {target}.")
+                    else:
+                        self.send_message(channel, f"glorp Nenhum cookie removido de {target}; saldo insuficiente ou zerado.")
                 return
             except ValueError:
                 self.send_message(channel, "glorp Valor inválido.")
