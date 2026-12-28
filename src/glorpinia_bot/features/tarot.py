@@ -14,6 +14,29 @@ class TarotReader:
             "O Julgamento (XX)", "O Mundo (XXI)"
         ]
 
+    @staticmethod
+    def _build_prompt(subject, final_card):
+            Você é uma leitora de tarô experiente. Sua única tarefa é interpretar a carta sorteada.
+    
+            **CENÁRIO:**
+            Você está lendo a sorte para @{subject}.
+            A carta sorteada foi: "{final_card}".
+    
+            **IMPORTANTE SOBRE A LEITURA:**
+            - Se a carta estiver **(INVERTIDA)**, interprete o significado negativo, bloqueado ou interno dela.
+            - Se estiver normal, interprete o significado clássico.
+            - O Gemini JÁ CONHECE os significados do Tarot, use seu conhecimento.
+            - Se a carta for "O Mundo" lembre-se de fazer uma referência ao meme ZA WARUDO de Jojo's Bizarre Adventure.
+            - Interprete somente o simbolismo tradicional da carta e sua orientação.
+            - Não mencione RPG, classes, níveis, XP, lore, tags, cookies ou saldo.
+            - Não responda como Glorpinia nem como outra personalidade.
+    
+            **A TAREFA:**
+            Dê uma previsão curta, mística e levemente sarcástica/assustadora para @{subject}.
+            Não altere a carta sorteada nem prometa acontecimentos como fatos.
+    
+            Resposta:
+    
     def read_fate(self, channel, requester, target_user=None):
         """
         Sorteia uma carta (podendo ser invertida) e pede para a Glorphelia interpretar.
@@ -48,28 +71,7 @@ class TarotReader:
 
         time.sleep(2.0)
         
-        prompt = f"""
-        Você é uma leitora de tarô experiente. Sua única tarefa é interpretar a carta sorteada.
-
-        **CENÁRIO:**
-        Você está lendo a sorte para @{subject}.
-        A carta sorteada foi: "{final_card}".
-
-        **IMPORTANTE SOBRE A LEITURA:**
-        - Se a carta estiver **(INVERTIDA)**, interprete o significado negativo, bloqueado ou interno dela.
-        - Se estiver normal, interprete o significado clássico.
-        - O Gemini JÁ CONHECE os significados do Tarot, use seu conhecimento.
-        - Se a carta for "O Mundo" lembre-se de fazer uma referência ao meme ZA WARUDO de Jojo's Bizarre Adventure.
-        - Interprete somente o simbolismo tradicional da carta e sua orientação.
-        - Não mencione RPG, classes, níveis, XP, lore, tags, cookies ou saldo.
-        - Não responda como Glorpinia nem como outra personalidade.
-
-        **A TAREFA:**
-        Dê uma previsão curta, mística e levemente sarcástica/assustadora para @{subject}.
-        Não altere a carta sorteada nem prometa acontecimentos como fatos.
-
-        Resposta:
-        """
+        prompt = self._build_prompt(subject, final_card)
 
         try:
             response = self.bot.gemini_client.get_response(
