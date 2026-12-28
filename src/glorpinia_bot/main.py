@@ -674,6 +674,24 @@ ESTILO OBRIGATÓRIO:
             return False, "o *emote com link só funciona quando eu não sou VIP neste chat"
         return True, ""
 
+    def can_send_steam_link(self, channel):
+        """VIP pode publicar links da Steam ao vivo; não-VIP, somente com live confirmada offline."""
+        channel_key = (channel or "").strip().lower().lstrip("#")
+        if channel_key not in self.bot_vip_channels:
+            return False
+        if self.bot_vip_channels[channel_key]:
+            return True
+
+        live_channel_key = next(
+            (known_channel for known_channel in self.live_status_initialized
+             if known_channel.lower() == channel_key),
+            None,
+        )
+        return (
+            live_channel_key is not None
+            and self.live_status.get(live_channel_key) is False
+        )
+
     LEVELUP_ACTIVE_WINDOW_SEC = 300
 
     def _has_recent_chat_activity(self, channel, author, now=None):
