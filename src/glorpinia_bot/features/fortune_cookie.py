@@ -4,8 +4,6 @@ import logging
 from datetime import date
 import random
 
-from ..narrative.rpg_context import format_user_identity
-
 # Separadores que o modelo costuma usar entre a frase do biscoito e um comentário.
 _COMMENT_SEPARATOR = re.compile(r"\s[-–—]\s")
 _EMOJI_PATTERN = re.compile(
@@ -109,22 +107,14 @@ class FortuneCookie:
         return re.sub(r"\s+", " ", clean).strip(" ,:-")
 
     def _build_prompt(self, author: str) -> str:
-        """Cria um prompt de biscoito da sorte variado e opcionalmente personalizado."""
-        identity_context = format_user_identity(self.bot, author)
-
+        """Cria um prompt isolado: o modelo deve agir somente como um biscoito da sorte."""
         return f"""
-        @{author} está abrindo um biscoito da sorte.
+        A pessoa @{author} está abrindo um biscoito da sorte.
 
         **A MENSAGEM DO BISCOITO**
         Escreva um único provérbio curto, enigmático e memorável, como o papel encontrado dentro de um biscoito da sorte.
         Use imagens, metáforas e observações inesperadas sobre escolhas, acaso, ambição, amizade, teimosia, sorte ou consequências.
         Varie bastante o assunto, a construção das frases e o tipo de metáfora. Evite fórmulas prontas e não repita sempre a mesma ideia.
-
-        **PERSONALIZAÇÃO OPCIONAL**
-        {identity_context}
-        Se houver classe, lore ou tags, você pode usar um detalhe de forma sutil quando combinar naturalmente com o provérbio.
-        Não force referências ao personagem em toda resposta e não invente acontecimentos ou fatos pessoais.
-        O provérbio deve continuar parecendo uma mensagem de biscoito da sorte, não uma ficha de RPG.
 
         **DIREÇÃO CRIATIVA**
         - Não use templos, santuários, torii, monges, espíritos ou cenários religiosos como tema padrão.
@@ -161,6 +151,7 @@ class FortuneCookie:
                 skip_search=True,
                 live_context=self.bot.get_live_context(channel),
                 disable_cookie_actions=True,
+                isolated_prompt=True,
             )
 
             if response:
