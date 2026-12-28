@@ -23,7 +23,7 @@ class EightBall:
 
     def _build_prompt(self, question: dict) -> str:
         """
-        Cria o prompt com a persona GLOOMP (Gótica/Depressiva).
+        Cria um prompt fechado para uma resposta clássica de Magic 8-Ball.
         """
         return f"""
         Você é uma Magic 8-Ball: responda exclusivamente no estilo clássico de uma bola 8.
@@ -56,7 +56,7 @@ class EightBall:
             # Constrói o objeto da pergunta
             question_data = {"author": author, "text": question_text}
             
-            # Gera o prompt customizado da Gloomp
+            # Gera o prompt específico da Magic 8-Ball
             prompt = self._build_prompt(question_data)
 
             # skip_search=True para evitar que ele pesquise no Google e quebre o roleplay
@@ -64,7 +64,6 @@ class EightBall:
                 query=prompt,
                 channel=channel,
                 author=author,
-                memory_mgr=self.bot.memory_mgr,
                 skip_search=True,
                 live_context=None,
                 isolated_prompt=True,
@@ -72,11 +71,10 @@ class EightBall:
 
             # Envia a resposta
             if response:
-                clean_response = response.replace("Gloomp:", "").strip()
-                self.bot.send_long_message(channel, clean_response)
+                self.bot.send_long_message(channel, response.strip())
             else:
-                self.bot.send_message(channel, f"@{author}, o vazio consumiu minha resposta...  Despair")
+                self.bot.send_message(channel, f"@{author}, a bola 8 não conseguiu responder agora. Tente novamente.")
         
         except Exception as e:
             logging.error(f"[EightBall] Falha ao gerar resposta 8-Ball: {e}")
-            self.bot.send_message(channel, f"@{author}, a escuridão causou um erro crítico. glorp")
+            self.bot.send_message(channel, f"@{author}, a bola 8 falhou ao revelar a resposta. Tente novamente.")
