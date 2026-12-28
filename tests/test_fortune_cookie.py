@@ -67,6 +67,7 @@ class FortuneCookieTests(unittest.TestCase):
         self.assertNotIn(" - ", bot.sent[0])
         self.assertEqual(bot.cookies, [("ana", 4)])
         self.assertEqual(bot.response_kwargs[0].get("disable_cookie_actions"), True)
+        self.assertEqual(bot.response_kwargs[0].get("isolated_prompt"), True)
 
     # ---- comentário ----
     def test_prompt_no_longer_asks_for_a_persona_comment(self):
@@ -78,6 +79,9 @@ class FortuneCookieTests(unittest.TestCase):
         self.assertIn("Não gere números de sorte", prompt)
         self.assertIn("sem prefixo, menção ou nome do usuário", prompt)
         self.assertIn("Não conceda, retire ou mencione cookies", prompt)
+        self.assertNotIn("classe", prompt.lower())
+        self.assertNotIn("rpg", prompt.lower())
+        self.assertNotIn("tags", prompt.lower())
 
     def test_comment_is_removed_even_if_the_model_ignores_the_prompt(self):
         bot = self._run(OLD_STYLE)
