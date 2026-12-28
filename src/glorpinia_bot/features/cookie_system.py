@@ -6,6 +6,7 @@ import logging
 import re
 
 class CookieSystem:
+    MAX_AI_COOKIE_PENALTY = 25
     COOKIE_COMMAND_PATTERN = re.compile(
         r"(?:\[{1,2}\s*)?COOKIE\s*:\s*(GIVE|TAKE)\s*:\s*@?([A-Za-z0-9_]+)\s*:\s*(\d+)(?:\s*\]{1,2})?",
         flags=re.IGNORECASE,
@@ -205,8 +206,9 @@ class CookieSystem:
 
         Retorna True se os cookies foram creditados (mesmo que o XP associado falhe) e False caso contrário.
         """
-        if not self._is_nick_valid(nick): return False
-        
+        if not self._is_nick_valid(nick) or not isinstance(amount_to_add, int) or amount_to_add <= 0:
+            return False
+
         nick = nick.lower()
         self._check_or_create_user(nick)
         credited = False
@@ -223,48 +225,76 @@ class CookieSystem:
             logging.error(f"[CookieSystem] Falha ao adicionar cookies para {nick}: {e}")
         return credited
 
-    def remove_cookies(self, nick: str, amount_to_remove: int, award_xp: bool = False):
+    def remove_cookies(self, nick: str, amount_to_remove: int, award_xp: bool = False) -> int:
         """
-        Remove cookies de um usuário (podendo deixá-lo negativo/em dívida)
-        e TRANSFERE para a conta do bot. Perdas nunca concedem XP; award_xp é mantido
-        apenas por compatibilidade com chamadas antigas.
+        Remove no máximo o saldo positivo disponível e transfere o valor para o bot.
+        Nunca cria nem aumenta dívidas. Retorna a quantidade efetivamente removida.
+        award_xp permanece apenas por compatibilidade; perdas nunca concedem XP.
         """
-        if not self._is_nick_valid(nick): return 
-        
+        if (
+            not self._is_nick_valid(nick)
+            or not isinstance(amount_to_remove, int)
+            or amount_to_remove <= 0
+        ):
+            return 0
+
         nick = nick.lower()
         bot_nick = self.bot.auth.bot_nick.lower()
-        
-        if nick == bot_nick: return
+        if nick == bot_nick:
+            return 0
 
         self._check_or_create_user(nick)
-        self._check_or_create_user(bot_nick) 
-        
+        self._check_or_create_user(bot_nick)
+
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with sqlite3.connect(self.db_path, timeout=10) as conn:
                 c = conn.cursor()
-                c.execute("UPDATE user_cookies SET cookie_count = cookie_count - ? WHERE user_nick = ?", (amount_to_remove, nick))
-                c.execute("UPDATE user_cookies SET cookie_count = cookie_count + ? WHERE user_nick = ?", (amount_to_remove, bot_nick))
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("SELECT cookie_count FROM user_cookies WHERE user_nick = ?", (nick,))
+                row = c.fetchone()
+                balance = int(row[0]) if row else 0
+                actual_amount = min(amount_to_remove, max(0, balance))
+                if actual_amount <= 0:
+                    conn.rollback()
+                    logging.info(
+                        "[CookieSystem] Remoção bloqueada nick=%s saldo=%s solicitado=%s.",
+                        nick, balance, amount_to_remove,
+                    )
+                    return 0
+
+                c.execute(
+                    "UPDATE user_cookies SET cookie_count = cookie_count - ? WHERE user_nick = ? AND cookie_count >= ?",
+                    (actual_amount, nick, actual_amount),
+                )
+                if c.rowcount != 1:
+                    conn.rollback()
+                    return 0
+                c.execute(
+                    "UPDATE user_cookies SET cookie_count = cookie_count + ? WHERE user_nick = ?",
+                    (actual_amount, bot_nick),
+                )
                 conn.commit()
-                logging.info(f"[CookieSystem] Transferidos {amount_to_remove} cookies de {nick} para {bot_nick}. Saldo pode estar negativo.")
-            # Perdas de cookies não concedem XP.
-                    
+                logging.info(
+                    "[CookieSystem] Removidos %s cookies de %s (solicitado=%s; saldo anterior=%s).",
+                    actual_amount, nick, amount_to_remove, balance,
+                )
+                return actual_amount
         except Exception as e:
-            logging.error(f"[CookieSystem] Falha ao remover/transferir cookies de {nick}: {e}")
-                    
-        except Exception as e:
-            logging.error(f"[CookieSystem] Falha ao remover/transferir cookies de {nick}: {e}")
+            logging.error("[CookieSystem] Falha ao remover/transferir cookies de %s: %s", nick, e)
+            return 0
 
     def transfer_cookies(self, from_nick: str, to_nick: str, amount: int) -> bool:
-        """Transfere cookies de um usuário para outro."""
-        if amount <= 0:
-            return False
-
-        if not self._is_nick_valid(from_nick) or not self._is_nick_valid(to_nick):
+        """Transfere cookies somente quando o remetente possui saldo suficiente."""
+        if (
+            not isinstance(amount, int)
+            or amount <= 0
+            or not self._is_nick_valid(from_nick)
+            or not self._is_nick_valid(to_nick)
+        ):
             return False
 
         from_nick = from_nick.lower()
         to_nick = to_nick.lower()
-
         if from_nick == to_nick:
             return False
 
@@ -272,22 +302,30 @@ class CookieSystem:
         self._check_or_create_user(to_nick)
 
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with sqlite3.connect(self.db_path, timeout=10) as conn:
                 c = conn.cursor()
+                c.execute("BEGIN IMMEDIATE")
                 c.execute(
-                    "UPDATE user_cookies SET cookie_count = cookie_count - ? WHERE user_nick = ?",
-                    (amount, from_nick),
+                    "UPDATE user_cookies SET cookie_count = cookie_count - ? "
+                    "WHERE user_nick = ? AND cookie_count >= ?",
+                    (amount, from_nick, amount),
                 )
+                if c.rowcount != 1:
+                    conn.rollback()
+                    logging.info(
+                        "[CookieSystem] Transferência bloqueada: saldo insuficiente nick=%s solicitado=%s.",
+                        from_nick, amount,
+                    )
+                    return False
                 c.execute(
                     "UPDATE user_cookies SET cookie_count = cookie_count + ? WHERE user_nick = ?",
                     (amount, to_nick),
                 )
                 conn.commit()
-            logging.info(f"[CookieSystem] Transferidos {amount} cookies de {from_nick} para {to_nick}.")
-            # Transferências entre usuários apenas movimentam saldo; não são recompensas.
+            logging.info("[CookieSystem] Transferidos %s cookies de %s para %s.", amount, from_nick, to_nick)
             return True
         except Exception as e:
-            logging.error(f"[CookieSystem] Falha ao transferir cookies de {from_nick} para {to_nick}: {e}")
+            logging.error("[CookieSystem] Falha ao transferir cookies de %s: %s", from_nick, e)
             return False
 
     def handle_interaction(self, nick: str):
@@ -332,25 +370,46 @@ class CookieSystem:
                 get_limit = getattr(manager, "get_ai_cookie_transaction_limit", None)
                 max_transaction = get_limit(user) if callable(get_limit) else 999
 
-                if amount > max_transaction:
-                    logging.warning(
-                        "[AI-BANK] Recompensa acima do limite dinâmico nick=%s level_limit=%s requested=%s",
-                        user, max_transaction, amount,
-                    )
-                    amount = max_transaction
+                if amount <= 0:
+                    continue
 
                 if action == "GIVE":
-                    # Recompensa emitida pelo bot: cada cookie concedido equivale a 1 XP.
-                    self.add_cookies(user, amount, award_xp=True)
+                    if amount > max_transaction:
+                        logging.warning(
+                            "[AI-BANK] Recompensa acima do limite dinâmico nick=%s level_limit=%s requested=%s",
+                            user, max_transaction, amount,
+                        )
+                        amount = max_transaction
+                    # Recompensas legítimas: cada cookie concedido equivale a 1 XP.
+                    applied = self.add_cookies(user, amount, award_xp=True)
                     sign = "+"
+                    actual_amount = amount if applied else 0
                 elif action == "TAKE":
-                    self.remove_cookies(user, amount)
+                    # Penalidade limitada a 10% do saldo (mínimo 1), com teto absoluto
+                    # de 25 cookies e sem possibilidade de saldo negativo.
+                    balance = self.get_cookies(user)
+                    penalty_limit = min(
+                        self.MAX_AI_COOKIE_PENALTY,
+                        max(1, balance // 10),
+                        max(0, balance),
+                    )
+                    requested_amount = min(amount, penalty_limit)
+                    actual_amount = self.remove_cookies(user, requested_amount)
                     sign = "-"
+                else:
+                    continue
+
+                if actual_amount <= 0:
+                    logging.info(
+                        "[AI-BANK] Transação %s ignorada nick=%s saldo/limite insuficiente.",
+                        action, user,
+                    )
+                    continue
 
                 if current_user and user.lower() != current_user.lower():
-                    feedback_parts.append(f"({sign}{amount} 🍪 para {user})")
+                    feedback_parts.append(f"({sign}{actual_amount} 🍪 para {user})")
                 else:
-                    feedback_parts.append(f"({sign}{amount} 🍪)")
+                    feedback_parts.append(f"({sign}{actual_amount} 🍪)")
 
             except Exception as e:
                 logging.error(f"[AI-BANK] Erro ao processar transação: {e}")
