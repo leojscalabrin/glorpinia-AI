@@ -1523,7 +1523,6 @@ ESTILO OBRIGATÓRIO:
 
 
                 if command_raw == "8ball":
-                    self.social_dynamics.add_memory_loop(channel=channel, topic="previsões duvidosas do 8ball", users=[author_lower], weight=0.45)
                     question = " ".join(parts[1:])
                     if not question:
                         self.send_message(channel, f"@{author}, faça uma pergunta! glorp")
@@ -1690,7 +1689,6 @@ ESTILO OBRIGATÓRIO:
                     return
                 
                 if command_raw == "fortune" or command_raw == "tarot":
-                    self.social_dynamics.add_memory_loop(channel=channel, topic="tarot e previsões", users=[author_lower], weight=0.45)
                     target = None
                     if len(parts) > 1:
                         target = parts[1]
