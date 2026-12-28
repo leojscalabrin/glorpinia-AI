@@ -139,6 +139,9 @@ class TwitchIRC:
         # Status do bot por canal (VIP/mod/broadcaster), atualizado via USERSTATE.
         # Sem VIP/mod, mensagens enviadas em sequência podem ser descartadas pela Twitch.
         self.bot_privileged_channels = {}
+        # VIP é acompanhado separadamente: moderador/broadcaster não implica VIP.
+        # None significa que ainda não recebemos USERSTATE para o canal.
+        self.bot_vip_channels = {}
         self.levelup_notice_delay_sec = float(os.getenv("LEVELUP_NOTICE_DELAY_SEC", "4"))
         
         # Cooldown timer para o trigger "oziell"
@@ -639,15 +642,37 @@ ESTILO OBRIGATÓRIO:
             tags = dict(t.split("=", 1) for t in tags_part.lstrip("@").split(";") if "=" in t)
             badges = {b.split("/")[0] for b in tags.get("badges", "").split(",") if b}
             privileged = bool(badges & {"vip", "moderator", "broadcaster"})
+            is_vip = "vip" in badges
             if self.bot_privileged_channels.get(channel) != privileged:
                 logging.debug(f"[AUTH] Bot em #{channel}: privilegiado (VIP/mod)={privileged} badges={sorted(badges)}")
             self.bot_privileged_channels[channel] = privileged
+            if self.bot_vip_channels.get(channel) != is_vip:
+                logging.debug("[AUTH] Bot em #%s: VIP=%s badges=%s", channel, is_vip, sorted(badges))
+            self.bot_vip_channels[channel] = is_vip
         except Exception as e:
             print(f"[ERROR] Falha ao interpretar USERSTATE: {e}")
 
     def is_bot_privileged(self, channel):
-        """True se o bot é VIP/mod/broadcaster no canal. Desconhecido conta como não-VIP."""
+        """True se o bot é VIP/mod/broadcaster no canal."""
         return self.bot_privileged_channels.get(channel.lower(), False)
+
+    def can_send_emote_link(self, channel):
+        """Libera links do 7TV somente com live confirmada offline e bot confirmado como não-VIP."""
+        channel_key = (channel or "").strip().lower().lstrip("#")
+        live_channel_key = next(
+            (known_channel for known_channel in self.live_status_initialized
+             if known_channel.lower() == channel_key),
+            None,
+        )
+        if live_channel_key is None:
+            return False, "ainda não consegui confirmar se a live está offline; tente novamente em instantes"
+        if self.live_status.get(live_channel_key) is not False:
+            return False, "o *emote só pode enviar links quando a live estiver offline"
+        if channel_key not in self.bot_vip_channels:
+            return False, "ainda não consegui confirmar a permissão do bot neste chat; tente novamente em instantes"
+        if self.bot_vip_channels[channel_key]:
+            return False, "o *emote com link só funciona quando eu não sou VIP neste chat"
+        return True, ""
 
     LEVELUP_ACTIVE_WINDOW_SEC = 300
 
@@ -1534,6 +1559,10 @@ ESTILO OBRIGATÓRIO:
                     emote_filter = parts[1].lower() if len(parts) > 1 else ""
                     if emote_filter and emote_filter != "trending":
                         self.send_message(channel, f"@{author}, use *emote ou *emote trending.")
+                        return
+                    allowed, reason = self.can_send_emote_link(channel)
+                    if not allowed:
+                        self.send_message(channel, f"@{author}, {reason}.")
                         return
                     self.seventv_emote_feature.get_random_emote(
                         channel, author, trending_only=(emote_filter == "trending")

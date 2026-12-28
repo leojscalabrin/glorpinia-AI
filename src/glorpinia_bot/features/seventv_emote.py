@@ -408,14 +408,17 @@ class SevenTVEmote:
 
     @staticmethod
     def _humanize_link(url):
-        """Evita que o link fique clicável automaticamente no chat."""
-        no_scheme = url.replace("https://", "").replace("http://", "")
-        domain, _, path = no_scheme.partition("/")
-        domain = domain.replace(".", " . ")
-        return f"{domain}/{path}" if path else domain
+        """Mantém a URL original, clicável e sem espaços artificiais no domínio."""
+        return url
 
     def _fetch_and_send(self, channel, author, trending_only=False):
         try:
+            # Segunda verificação para impedir envio caso o estado mude após o dispatch.
+            allowed, reason = self.bot.can_send_emote_link(channel)
+            if not allowed:
+                self.bot.send_message(channel, f"@{author}, {reason}.")
+                return
+
             name, url = self._emote_aleatorio(trending_only=trending_only)
             self.bot.send_message(channel, f"@{author} glorp {name} -> {url}")
         except SevenTVRateLimitError as error:

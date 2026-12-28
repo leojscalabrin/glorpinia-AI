@@ -9,8 +9,14 @@ from glorpinia_bot.features.seventv_emote import MAX_CHANNELS, MIN_CHANNELS, Sev
 
 
 class DummyBot:
+    def __init__(self):
+        self.messages = []
+
     def send_message(self, *args, **kwargs):
-        pass
+        self.messages.append(args)
+
+    def can_send_emote_link(self, channel):
+        return True, ""
 
 
 class SevenTVEmoteFilterTests(unittest.TestCase):
@@ -19,6 +25,33 @@ class SevenTVEmoteFilterTests(unittest.TestCase):
 
     def test_default_minimum_is_ten_channels(self):
         self.assertEqual(MIN_CHANNELS, 10)
+
+    def test_humanize_link_keeps_the_original_clickable_url(self):
+        url = "https://7tv.app/emotes/abc123"
+        self.assertEqual(self.feature._humanize_link(url), url)
+
+    def test_fetch_and_send_stops_before_lookup_when_link_is_not_allowed(self):
+        self.feature.bot.can_send_emote_link = lambda channel: (
+            False, "o *emote só pode enviar links quando a live estiver offline"
+        )
+        with patch.object(self.feature, "_emote_aleatorio") as get_emote:
+            self.feature._fetch_and_send("channel", "viewer")
+
+        get_emote.assert_not_called()
+        self.assertEqual(
+            self.feature.bot.messages,
+            [("channel", "@viewer, o *emote só pode enviar links quando a live estiver offline.")],
+        )
+
+    def test_fetch_and_send_posts_the_unmodified_url_when_allowed(self):
+        url = "https://7tv.app/emotes/abc123"
+        with patch.object(self.feature, "_emote_aleatorio", return_value=("RareEmote", url)):
+            self.feature._fetch_and_send("channel", "viewer")
+
+        self.assertEqual(
+            self.feature.bot.messages,
+            [("channel", f"@viewer glorp RareEmote -> {url}")],
+        )
 
     def test_trending_selection_is_uniform_random_choice(self):
         candidates = [
