@@ -147,9 +147,7 @@ class FortuneCookie:
                 query=prompt,
                 channel=channel,
                 author=author,
-                memory_mgr=self.bot.memory_mgr,
                 skip_search=True,
-                live_context=self.bot.get_live_context(channel),
                 disable_cookie_actions=True,
                 isolated_prompt=True,
             )
