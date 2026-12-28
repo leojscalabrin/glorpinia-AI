@@ -76,6 +76,17 @@ class CookieEconomySafetyTests(unittest.TestCase):
         self.assertIn("(-10 🍪)", response)
         self.assertNotIn("999", response)
 
+    def test_ai_take_is_blocked_when_ten_percent_is_less_than_one_cookie(self):
+        self.system.add_cookies("ana", 9)
+
+        response = self.system.process_ai_response(
+            "Punição. [[COOKIE:TAKE:ana:1]]",
+            current_user="ana",
+        )
+
+        self.assertEqual(self.system.get_cookies("ana"), 9)
+        self.assertNotIn("🍪", response)
+
     def test_ai_take_is_blocked_when_balance_is_negative(self):
         self._set_balance("ana", -20)
 
